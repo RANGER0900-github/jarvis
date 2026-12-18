@@ -1,0 +1,24 @@
+Jarvis includes an offline voice engine, fonts and icons with their own licenses.
+
+Vosk US English speech model, vosk-model-small-en-us-0.15
+Copyright 2020 Alpha Cephei Inc. Repackaged as a gzip-compressed tar archive.
+https://alphacephei.com/vosk/models
+Apache License 2.0, included as Apache-2.0.txt
+
+Vosk Hindi speech model, vosk-model-small-hi-0.22
+Alpha Cephei Inc. Repackaged as a gzip-compressed tar archive.
+https://alphacephei.com/vosk/models
+Apache License 2.0, included as Apache-2.0.txt
+
+vosk-browser 0.0.8 by Ciaran O'Reilly and contributors
+https://github.com/ccoreilly/vosk-browser
+Apache License 2.0. Includes Vosk / Kaldi / Emscripten components.
+The JavaScript bundle includes its original source notices.
+
+Playwright Core by Microsoft Corporation and contributors
+Apache License 2.0. See Playwright.txt and Playwright-third-party.txt.
+
+Inter by the Inter Project Authors. See Inter.txt.
+Lucide icons by Lucide contributors. See Lucide.txt.
+UUID by the uuid contributors. See uuid.txt.
+The distribution also includes the Electron and Chromium notices beside Jarvis.exe.

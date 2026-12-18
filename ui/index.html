@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">
+<script defer src="orb.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/assets/jarvis.svg" width="32" alt="">Jarvis</div>
+  <nav hidden>
+    <button data-page="home"><i data-i="AudioLines"></i>Assistant</button>
+    <button data-page="activity"><i data-i="History"></i>Activity</button>
+    <button data-page="workspace"><i data-i="Layers"></i>Workspace</button>
+    <button data-page="connect"><i data-i="Blocks"></i>Connections</button>
+    <button data-page="settings"><i data-i="Settings"></i>Settings</button>
+  </nav>
+  <div class="window"><button id="min" title="Minimize"><i data-i="Minus"></i></button><button id="close" title="Close to system tray"><i data-i="X"></i></button></div>
+</header>
+<main>
+  <section id="setup" hidden>
+    <div class="welcome">
+      <canvas id="intro"></canvas>
+      <h1>Meet Jarvis</h1>
+      <p>Your voice assistant for Windows.</p>
+      <p class="muted">Both speech models are ready. Choose a language and review your permissions.</p>
+      <select id="introLang" aria-label="Spoken language"><option value="english">English · US</option><option value="hinglish">Hinglish · Roman captions</option></select>
+    </div>
+    <div class="onboarding">
+      <h2>Make it yours</h2>
+      <div id="choices"></div>
+      <button class="primary" id="begin">Allow selected and start <i data-i="ArrowRight"></i></button>
+      <small>Closing the window keeps Jarvis in the system tray.</small>
+    </div>
+  </section>
+  <section id="home" hidden>
+    <div class="controls">
+      <div class="controlCluster"><button id="provider"><i data-i="Cpu"></i><span>On device</span><i data-i="ChevronDown"></i></button>
+      <button id="auto" class="chip" aria-pressed="false" title="Route requests between configured models"><i data-i="Sparkles"></i>Auto</button>
+      <div id="switcher" hidden></div></div>
+      <div class="controlCluster"><button id="lang" class="chip" title="Switch spoken language">English</button>
+      <button id="status"><b class="dot"></b><span>Microphone off</span></button></div>
+    </div>
+    <div class="sky">
+      <canvas id="waves"></canvas>
+      <button id="art" title="Start listening" aria-label="Start listening"><canvas id="orb"></canvas></button>
+    </div>
+    <div class="response" aria-live="polite">
+      <h1 id="heading">How can I help?</h1>
+      <div id="sub"></div>
+    </div>
+    <div class="dock">
+      <form id="ask">
+        <i data-i="MessageSquareText"></i>
+        <input type="text" id="query" placeholder="Ask Jarvis anything…" maxlength="12000" autocomplete="off" aria-label="Ask Jarvis">
+        <button type="button" class="mutebtn" id="sound" title="Toggle spoken replies" aria-label="Toggle spoken replies"></button>
+        <button class="talk" id="talk" aria-label="Start listening"></button>
+      </form>
+      <div class="row suggestions"><strong>Try a command</strong><button data-page="commands">View all <i data-i="ChevronRight"></i></button></div>
+      <div class="shortcuts">
+        <button data-query="Play Yellow by Coldplay on YouTube"><i data-i="CirclePlay"></i>Play on YouTube<i data-i="ArrowUpRight"></i></button>
+        <button data-query="Read my screen"><i data-i="Monitor"></i>Read my screen<i data-i="ArrowUpRight"></i></button>
+        <button data-query="Set a timer for 5 minutes"><i data-i="Timer"></i>Set a timer<i data-i="ArrowUpRight"></i></button>
+      </div>
+    </div>
+  </section>
+  <section id="commands" class="scroll" hidden>
+    <div class="content">
+      <div class="row"><h2>Commands</h2><button class="secondary" data-page="home"><i data-i="X"></i>Close</button></div>
+      <p>Say “Jarvis” followed by a command, or choose an example to edit before sending.</p>
+      <input class="field" id="filter" type="search" placeholder="Search commands…" aria-label="Search commands">
+      <div id="directory"></div>
+    </div>
+  </section>
+  <section id="activity" class="scroll" hidden>
+    <div class="content">
+      <div class="row"><h2>Activity</h2><button id="clear" class="secondary"><i data-i="Trash2"></i>Clear recent</button></div>
+      <p>Recent requests stay in memory until you quit. Timers, reminders and notes are saved on this PC.</p>
+      <div id="saved"></div>
+      <div id="recent"></div>
+    </div>
+  </section>
+  <section id="workspace" class="scroll" hidden>
+    <div class="content">
+      <div class="row"><h2>Workspace</h2><button class="secondary" id="folder"><i data-i="ExternalLink"></i>Open folder</button></div>
+      <p>Organize what Jarvis remembers and writes on this PC.</p>
+      <div class="projectStrip"><i data-i="Layers"></i><label for="project">Project</label><select id="project"></select><button id="createProject" class="link">New project</button></div>
+      <form id="addProject" class="inlineForm" hidden><input required maxlength="60" placeholder="Project name" id="projectName" class="field"><button class="primary">Create</button></form>
+      <div class="tabs"><button id="memTab" aria-pressed="true"><i data-i="BrainCircuit"></i>Memory</button><button id="filesTab"><i data-i="NotebookPen"></i>Files &amp; code</button><button id="routineTab" aria-pressed="false"><i data-i="Sparkles"></i>Routines</button></div>
+      <div id="routinePane" hidden>
+        <p>Run up to five steps in order. Jarvis checks with you before starting.</p>
+        <div id="routineList"></div>
+        <form id="makeRoutine" class="card">
+          <div class="row"><h3>Compose a routine</h3><button class="link" id="focusExample" type="button">Try a focus routine</button></div>
+          <input aria-label="Routine name" class="field" id="routineName" required maxlength="55" placeholder="Name, like Focus">
+          <textarea id="instructions" class="field" aria-label="Routine commands" rows="5" required placeholder="Open Notepad&#10;Play study music on YouTube&#10;Set a timer for 25 minutes"></textarea>
+          <div class="row"><small>One command per line. Use apps, sites, music, volume or timers.</small><button class="primary">Save routine</button></div>
+        </form>
+      </div>
+      <div id="memPane">
+        <div class="card options" id="useMemory"></div>
+        <form class="inlineForm" id="addMemory">
+          <select id="scope" aria-label="Memory scope"><option value="project">Project</option><option value="preference">Preference</option><option value="global">Global</option></select>
+          <input required id="memoryText" class="field" maxlength="600" placeholder="Remember a detail, such as the project's tech stack">
+          <button class="primary" id="storeMemory">Remember</button>
+        </form>
+        <label class="check"><input type="checkbox" id="localMemory"> Keep this memory on this PC only</label>
+        <div id="memories"></div>
+      </div>
+      <div id="filesPane" hidden>
+        <div class="row"><small>10 previous saves kept locally per file.</small><button id="historyFile" class="link">Version history</button><button id="newFile" class="link">New file</button></div>
+        <div class="filesGrid"><div id="files"></div><div class="editorBox"><input id="filename" class="field" placeholder="src/hello.py" aria-label="File name"><textarea id="source" class="field" spellcheck="false" placeholder="Write code or text here…" aria-label="File contents"></textarea>
+          <div class="row"><button id="generate" class="secondary"><i data-i="Sparkles"></i>Ask Jarvis</button><button class="primary" id="saveFile">Save file</button></div></div></div>
+      </div>
+    </div>
+  </section>
+  <dialog id="revisions" aria-label="Compare saved versions">
+    <div class="row"><h3>Version history</h3><button type="button" class="link" id="closeHistory">Close</button></div>
+    <select id="previousSave" aria-label="Choose an earlier version"></select>
+    <div class="diffGrid"><div><small>Previous save</small><pre id="older"></pre></div><div><small>Current file</small><pre id="newer"></pre></div></div>
+    <div class="row"><button class="link" id="purgeVersions">Clear history</button><button class="primary" id="restoreDraft">Load as draft</button></div>
+  </dialog>
+  <section id="connect"   class="scroll" hidden>
+    <div class="content">
+      <div class="row"><h2>Connections</h2><button class="chip" id="routeToggle"><i data-i="Sparkles"></i>Auto</button></div>
+      <p>Set up Gemini for voice and chat, then add other APIs or an installed agent.</p>
+      <div id="routeInfo"></div><div class="split">
+        <div id="profiles"></div>
+        <div class="card" id="editor"></div>
+      </div>
+    </div>
+  </section>
+  <section id="settings" class="scroll" hidden>
+    <div class="content">
+      <div class="row"><h2>Settings</h2><button id="quit" class="secondary"><i data-i="Power"></i>Quit Jarvis</button></div>
+      <p id="kbd"></p>
+      <div id="preferences"></div>
+      <p class="fine">Jarvis 3.0.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+</body></html>

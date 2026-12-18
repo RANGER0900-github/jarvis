@@ -1,0 +1,43 @@
+appId: com.jarvis.desktop
+productName: Jarvis
+artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+directories:
+  output: dist
+files:
+  - src/**/*
+  - ui/**/*
+  - assets/**/*
+  - package.json
+asar: true
+npmRebuild: false
+allowMissingDependencies: false
+electronLanguages: [en-US, en-GB]
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+toolsets:
+  nsis: "1.2.1"
+win:
+  icon: assets/jarvis.ico
+  target:
+    - target: nsis
+      arch: [x64]
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  packElevateHelper: false
+  differentialPackage: false
+  installerLanguages: [en_US]
+  license: assets/consent.txt
+  script: scripts/build-installer.nsi
+  runAfterFinish: true
+afterPack: scripts/build-files.js
+publish: null
+afterExtract: scripts/build-runtime.js

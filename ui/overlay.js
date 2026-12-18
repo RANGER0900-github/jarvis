@@ -1,0 +1,76 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const call = window.jarvis.call;
+const orb = new Orb($('ring'), true);
+const canAnimate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let approval;
+function render(view) {
+  const { phase, query, title, text, caption, message, preview, id } = view;
+  const motion = canAnimate && view.motion !== false;
+  document.body.classList.toggle('reduce', !motion);
+  $('pill').dataset.phase = phase;
+  $('pill').classList.toggle('large', !!view.large);
+  $('pill').classList.toggle('follow', !!view.follow);
+  const progress = view.progress;
+  $('progress').hidden = !progress;
+  if (progress) {
+    $('track').replaceChildren(
+      ...Array.from({ length: progress.total }, (_, i) => {
+        const span = document.createElement('span');
+        span.className = i < progress.i ? 'passed' : i === progress.i ? 'now' : '';
+        return span;
+      }),
+    );
+    $('step').textContent =
+      'Step ' +
+      (progress.i + 1) +
+      ' of ' +
+      progress.total +
+      (progress.i ? '  ·  ✓ ' + progress.done.at(-1) : '  ·  ' + progress.label);
+  }
+  orb.update(phase, motion, phase !== 'idle');
+  approval = id;
+  const review = phase === 'approval';
+  $('review').hidden = !review;
+  $('shot').hidden = !view.image;
+  if (view.image) $('shot').src = view.image;
+  else $('shot').removeAttribute('src');
+  $('more').hidden = !['done', 'speaking', 'error'].includes(phase);
+  document.querySelector('.pulse').hidden = !['listening', 'working', 'speaking'].includes(phase);
+  $('stage').textContent =
+    {
+      listening: view.follow ? 'Follow-up · Listening' : 'Listening',
+      approval: 'Review request',
+      working: title,
+      done: title,
+      error: 'Check request',
+      speaking: title,
+    }[phase] || '';
+  const line = $('caption');
+  line.textContent = review
+    ? message
+    : phase === 'listening'
+      ? query || (view.follow ? 'Anything else?' : 'Go ahead…')
+      : phase === 'working'
+        ? query
+        : caption || text || '';
+  $('excerpt').textContent = preview || '';
+  $('excerpt').scrollTop = 0;
+  line.scrollTop = phase === 'listening' ? line.scrollHeight : 0;
+  if (!review && phase !== 'listening' && line.scrollHeight > line.clientHeight) {
+    let fullText = line.textContent.trim().slice(0, 280);
+    while (line.scrollHeight > line.clientHeight && fullText.length > 1) {
+      fullText = fullText.slice(0, Math.max(0, fullText.length - 6));
+      line.textContent = fullText + '…';
+    }
+  }
+}
+window.jarvis.listen((name, data) => {
+  if (name === 'view') render(data);
+  if (name === 'level') orb.target = data;
+});
+$('stop').onclick = () => call('cancel');
+$('more').onclick = () => call('details');
+$('approve').onclick = () => call('approve', { id: approval, ok: true });
+$('decline').onclick = () => call('approve', { id: approval, ok: false });
+call('overlayReady');

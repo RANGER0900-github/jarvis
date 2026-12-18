@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis captions</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="overlay.css">
+<script defer src="orb.js"></script><script defer src="overlay.js"></script>
+</head>
+<body>
+<div id="pill" data-phase="idle">
+  <div class="top">
+    <canvas id="ring"></canvas>
+    <div class="captions" aria-live="polite">
+      <div class="line"><b>Jarvis</b><span id="stage"></span><div class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div id="caption"></div>
+    </div>
+    <button id="more" title="View full reply" aria-label="View full reply" hidden><svg><use href="icons.svg#ArrowUpRight"/></svg></button>
+    <button id="stop" title="Dismiss" aria-label="Dismiss"><svg><use href="icons.svg#X"/></svg></button>
+  </div>
+  <div id="progress" hidden><div id="track"></div><div id="step"></div></div>
+  <div id="review" hidden>
+    <img id="shot" alt="Screen image for this request" hidden>
+    <pre id="excerpt"></pre>
+    <div class="buttons">
+      <span><svg><use href="icons.svg#ShieldCheck"/></svg>One-time approval</span>
+      <button id="decline" class="secondary">Cancel</button>
+      <button id="approve" class="primary">Allow once</button>
+    </div>
+  </div>
+</div>
+</body></html>

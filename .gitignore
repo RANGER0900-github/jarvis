@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+*.log
+.jarvis-test-*/
+.test-browser-*/
+test-hermes-*/
+test-agents-*/
+assets/download-*/
+.env
+.env.*
+*.pfx
+
+# Local configuration only. The example contains no credentials.
+!.env.example

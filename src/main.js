@@ -1,0 +1,1070 @@
+'use strict';
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  protocol,
+  screen,
+  session,
+  safeStorage,
+  powerMonitor,
+  shell,
+  clipboard,
+  Notification,
+  desktopCapturer,
+} = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const { Models, describe, catalog, gate, hasGemini } = require('./models');
+const { plan, execute } = require('./router');
+const { Desktop } = require('./desktop');
+const { Browser } = require('./browser');
+const { Utilities } = require('./utilities');
+const agents = require('./agents');
+const { Speaker, phrases } = require('./speech');
+const { Workspace } = require('./workspace');
+const { GeminiVoice, styles, voices: cloudVoices, engines } = require('./voice-api');
+const { roman, reply } = require('./language');
+const speaker = new Speaker(),
+  cloud = new GeminiVoice();
+let workspace,
+  cloudRequest,
+  detected = {},
+  cloudStatus = '';
+let nativeVoices = [],
+  webVoices = [],
+  nativeChecked = false;
+
+const windows = process.platform === 'win32';
+const APP_ID = 'com.jarvis.desktop';
+const root = app.getAppPath();
+const dataDir = app.getPath('userData');
+const filename = path.join(dataDir, 'preferences.json');
+const defaults = {
+  language: 'english',
+  cloudVoice: false,
+  speaker: 'Charon',
+  tone: 'calm',
+  direction: '',
+  effect: 0.45,
+  ttsModel: engines[0],
+  auto: false,
+  useMemory: false,
+  conversation: false,
+  interrupt: false,
+  quietMedia: true,
+  routingMode: 'balanced',
+  concise: true,
+  project: 'Default',
+  setup: false,
+  startup: false,
+  mic: false,
+  browser: false,
+  desktop: false,
+  speaks: true,
+  voice: '',
+  rate: 1,
+  motion: true,
+  provider: 'offline',
+  profiles: {},
+};
+let settings = { ...defaults, profiles: {} };
+let main, overlay, audio, tray, utility, browser, desktop, models;
+let exiting = false,
+  locked = false,
+  hotkey = false,
+  audioReady = false;
+let microphone = 'off',
+  micError = '',
+  voices = [],
+  history = [],
+  pending = [],
+  badge = '';
+let followPending = false;
+let current,
+  approval,
+  ticker,
+  fade,
+  nextAlert,
+  speechId,
+  shouldOverlay = false;
+let view = { phase: 'idle' };
+const file = (...parts) => path.join(root, ...parts);
+const send = (win, what, data) => {
+  if (win && !win.isDestroyed()) win.webContents.send('message', what, data);
+};
+const tell = (what, data) => {
+  send(main, what, data);
+  send(overlay, what, data);
+};
+const hide = () => {
+  if (overlay && !overlay.isDestroyed()) overlay.hide();
+};
+
+app.setAppUserModelId(APP_ID);
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'jarvis',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+  },
+]);
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => openPanel());
+  app.on('window-all-closed', () => {});
+  app
+    .whenReady()
+    .then(init)
+    .catch((err) => {
+      console.error(err);
+      app.quit();
+    });
+}
+
+function serveResources() {
+  const types = {
+    html: 'text/html',
+    css: 'text/css',
+    js: 'text/javascript; charset=utf-8',
+    woff2: 'font/woff2',
+    png: 'image/png',
+    svg: 'image/svg+xml',
+    gz: 'application/octet-stream',
+  };
+  protocol.handle('jarvis', async (req) => {
+    const url = new URL(req.url);
+    const name = url.pathname.slice(1),
+      mime = types[name.split('.').pop()];
+    if (
+      url.host !== 'app' ||
+      !mime ||
+      !(/^(ui|assets)\/[a-z0-9][\w.-]*$/i.test(name) || name === 'node_modules/vosk-browser/dist/vosk.js')
+    )
+      return new Response(null, { status: 404 });
+    // Only the audio worker needs Emscripten's dynamic binding code.
+    const audioDoc = name === 'ui/audio.html';
+    const csp =
+      "default-src 'none'; script-src 'self' " +
+      (audioDoc ? "'unsafe-eval'" : '') +
+      "; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'" +
+      (audioDoc ? ' data:' : '') +
+      "; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    try {
+      return new Response(await fs.promises.readFile(file(name)), {
+        headers: {
+          'Content-Type': mime,
+          'Content-Security-Policy': csp,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+  });
+  const allow = (wc, kind, details) =>
+    wc === audio?.webContents &&
+    settings.mic &&
+    !locked &&
+    kind === 'media' &&
+    (!details.mediaTypes || details.mediaTypes.every((s) => s === 'audio')) &&
+    details.mediaType !== 'video';
+  session.defaultSession.setPermissionCheckHandler((wc, kind, _origin, d) => allow(wc, kind, d));
+  session.defaultSession.setPermissionRequestHandler((wc, kind, answer, d) => answer(allow(wc, kind, d)));
+}
+function windowFor(page, params) {
+  const win = new BrowserWindow({
+    show: false,
+    frame: false,
+    icon: file('assets/icon.png'),
+    ...params,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      preload: file('src/preload.js'),
+      backgroundThrottling: page !== 'audio',
+      devTools: !app.isPackaged,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault());
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (exiting || details.reason === 'clean-exit') return;
+    if (page === 'audio') {
+      audioReady = false;
+      microphone = 'error';
+      micError = 'Audio stopped. Restart Jarvis to try again.';
+    }
+    cancel();
+    if (page !== 'audio') win.reload();
+    sync();
+  });
+  win.loadURL('jarvis://app/ui/' + page + '.html');
+  return win;
+}
+function readSettings() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    if (parsed.setup === true && Object.hasOwn(catalog, parsed.provider) && parsed.profiles)
+      Object.assign(settings, parsed);
+  } catch (e) {
+    if (e.code !== 'ENOENT') badge = 'Saved preferences could not be read. Check your settings.';
+  }
+}
+function save() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(filename + '.tmp', JSON.stringify(settings), { mode: 0o600, flush: true });
+  fs.renameSync(filename + '.tmp', filename);
+}
+const vault = {
+  seal(raw) {
+    if (
+      !safeStorage.isEncryptionAvailable() ||
+      (!windows && safeStorage.getSelectedStorageBackend?.() === 'basic_text')
+    )
+      throw new Error('Secure key storage is unavailable on this device.');
+    return safeStorage.encryptString(raw).toString('base64');
+  },
+  open(cipher) {
+    try {
+      return safeStorage.decryptString(Buffer.from(cipher, 'base64'));
+    } catch {
+      throw new Error('Re-enter the API key on this device.');
+    }
+  },
+};
+function panelView() {
+  if (view.phase !== 'approval') return view;
+  // Only the one-time review surface needs to hold the sensitive preview.
+  return { phase: view.phase, title: view.title, motion: view.motion };
+}
+function sync() {
+  const { profiles, ...prefs } = settings;
+  send(main, 'sync', {
+    prefs,
+    connections: describe(profiles, models?.routing),
+    geminiReady: hasGemini(profiles),
+    detected,
+    cloudStatus,
+    voiceOptions: { voices: cloudVoices, styles: Object.keys(styles), engines },
+    microphone,
+    micError,
+    hotkey,
+    voices,
+    badge,
+    tasks: utility?.list() || [],
+    history,
+    view: panelView(),
+  });
+  menu();
+}
+function refreshVoices() {
+  voices = [...new Set([...webVoices, ...nativeVoices])];
+  sync();
+}
+function applyAudio() {
+  if (windows && settings.setup && settings.speaks && !nativeChecked) {
+    nativeChecked = true;
+    speaker.list().then((items) => {
+      nativeVoices = items;
+      refreshVoices();
+    });
+  }
+  if (audioReady)
+    send(audio, 'options', {
+      mic: settings.setup && settings.mic && !locked,
+      voice: settings.voice,
+      rate: settings.rate,
+      language: settings.language,
+    });
+}
+function updatePrefs(input) {
+  const next = { ...settings };
+  for (const k of ['mic', 'browser', 'desktop', 'speaks', 'motion', 'startup'])
+    if (typeof input[k] === 'boolean') next[k] = input[k];
+  if (typeof input.voice === 'string') next.voice = input.voice.slice(0, 160);
+  if (typeof input.rate === 'number' && input.rate >= 0.7 && input.rate <= 1.4) next.rate = input.rate;
+  if (['english', 'hinglish'].includes(input.language)) next.language = input.language;
+  if (cloudVoices.includes(input.speaker)) next.speaker = input.speaker;
+  if (engines.includes(input.ttsModel)) next.ttsModel = input.ttsModel;
+  if (Object.hasOwn(styles, input.tone)) next.tone = input.tone;
+  if (typeof input.direction === 'string') next.direction = roman(input.direction).slice(0, 200);
+  if (typeof input.effect === 'number') next.effect = Math.min(1, Math.max(0, input.effect));
+  for (const key of ['cloudVoice', 'auto', 'useMemory', 'conversation', 'interrupt', 'quietMedia', 'concise'])
+    if (typeof input[key] === 'boolean') next[key] = input[key];
+  if (['balanced', 'fast', 'power', 'local'].includes(input.routingMode))
+    next.routingMode = input.routingMode;
+  if ((next.auto || next.cloudVoice) && !hasGemini(settings.profiles))
+    throw new Error('Connect Gemini first.');
+  if (next.auto && next.provider === 'offline') next.provider = 'gemini';
+  if (current && ['auto', 'language', 'useMemory', 'routingMode'].some((k) => settings[k] !== next[k]))
+    throw new Error('Cancel the current request first.');
+  if (input.auto === true)
+    for (const id of ['codex', 'hermes']) {
+      if (detected[id] && !next.profiles[id])
+        next.profiles[id] = { id, session: '', model: '', base: '', secret: '', auto: true };
+    }
+  if (
+    next.language !== settings.language ||
+    next.cloudVoice !== settings.cloudVoice ||
+    next.conversation !== settings.conversation ||
+    next.interrupt !== settings.interrupt ||
+    next.routingMode !== settings.routingMode
+  ) {
+    cancel();
+    cloudStatus = '';
+  }
+  if (input.setup === true) next.setup = true;
+  if (windows && (next.startup !== settings.startup || input.setup === true)) {
+    app.setLoginItemSettings({ name: APP_ID, openAtLogin: next.startup, args: ['--background'] });
+  }
+  if (settings.auto !== next.auto || settings.routingMode !== next.routingMode) models.thread = null;
+  if (settings.browser && !next.browser) browser?.clearContext();
+  if (current && (next.desktop !== settings.desktop || next.browser !== settings.browser)) cancel();
+  if (next.mic !== settings.mic && view.phase === 'listening') cancel();
+  if (!next.speaks && view.phase === 'speaking') {
+    followPending = false;
+    finish();
+  }
+  Object.assign(settings, next);
+  save();
+  applyAudio();
+  sync();
+}
+function openPanel(page) {
+  if (!main || main.isDestroyed()) return;
+  if (main.isMinimized()) main.restore();
+  main.show();
+  main.focus();
+  if (page) send(main, 'page', page);
+}
+function menu() {
+  if (!tray) return;
+  tray.setToolTip(
+    'Jarvis · ' +
+      ({
+        ready: 'Waiting for Jarvis',
+        error: 'Check microphone',
+        loading: 'Starting voice',
+        listening: 'Listening',
+      }[microphone] || 'Microphone off'),
+  );
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open Jarvis', click: () => openPanel('home') },
+      { label: 'Listen now', enabled: microphone === 'ready', click: arm },
+      {
+        label: 'Wake on “Jarvis”',
+        type: 'checkbox',
+        checked: settings.mic,
+        enabled: settings.setup,
+        click: () => updatePrefs({ mic: !settings.mic }),
+      },
+      { type: 'separator' },
+      { label: 'Connections', click: () => openPanel('connect') },
+      { label: 'Settings', click: () => openPanel('settings') },
+      { label: 'Quit Jarvis', click: () => app.quit() },
+    ]),
+  );
+}
+function showOverlay(h = 164) {
+  if (!shouldOverlay || locked || overlay.isDestroyed()) return hide();
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const width = Math.min(view.large ? 960 : 628, area.width);
+  overlay.setBounds({
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: area.y + 3,
+    width,
+    height: Math.min(h, area.height),
+  });
+  if (!overlay.isVisible()) overlay.showInactive();
+}
+function render(next) {
+  clearTimeout(fade);
+  view = { ...next, motion: settings.motion };
+  send(main, 'view', panelView());
+  send(overlay, 'view', view);
+  if (view.phase !== 'idle')
+    showOverlay(
+      view.large
+        ? 790
+        : view.progress
+          ? 223
+          : view.phase === 'approval'
+            ? view.image
+              ? 642
+              : view.preview
+                ? 414
+                : 264
+            : 164,
+    );
+  else fade = setTimeout(hide, 380);
+}
+function idle() {
+  clearTimeout(ticker);
+  render({ phase: 'idle' });
+  clearTimeout(nextAlert);
+  if (pending.length && !locked && !exiting) nextAlert = setTimeout(drain, 500);
+}
+function cancel() {
+  followPending = false;
+  if (cloudStatus.startsWith('Preparing ')) {
+    cloudStatus = '';
+    sync();
+  }
+  clearTimeout(ticker);
+  cloudRequest?.abort();
+  cloudRequest = null;
+  speechId = null;
+  speaker.stop();
+  current?.abort();
+  current = null;
+  approval?.resolve(false);
+  send(audio, 'reset');
+  idle();
+}
+function arm() {
+  if (locked) return;
+  if (current || view.phase === 'speaking' || view.phase === 'listening') {
+    cancel();
+    return;
+  }
+  if (!settings.setup || !settings.mic || microphone === 'error') return openPanel('settings');
+  if (!['ready', 'listening'].includes(microphone)) return openPanel('home');
+  cancel();
+  send(audio, 'arm');
+}
+async function capture() {
+  const target = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: 1536, height: 960 },
+  });
+  const selected =
+    sources.find((s) => s.display_id === String(target.id)) || (sources.length === 1 ? sources[0] : null);
+  if (!selected || selected.thumbnail.isEmpty())
+    throw new Error('I could not capture this display. Try “read this window” for text.');
+  return 'data:image/jpeg;base64,' + selected.thumbnail.toJPEG(85).toString('base64');
+}
+function confirmAction(message, preview, image) {
+  return new Promise((resolve) => {
+    const id = randomUUID();
+    const large =
+      !!preview &&
+      !image &&
+      (preview.length > 550 || (preview.includes('\n') && /Replace |Create |code request/.test(message)));
+    const timeout = setTimeout(() => approval?.resolve(false), large ? 300000 : 50000);
+    const previous = view;
+    approval = {
+      id,
+      resolve(ok) {
+        clearTimeout(timeout);
+        approval = null;
+        if (ok) render(previous);
+        resolve(ok);
+      },
+    };
+    shouldOverlay = true;
+    clearTimeout(ticker);
+    render({ ...previous, phase: 'approval', id, message, preview, image, large, progress: undefined });
+  });
+}
+function finish(error = false) {
+  clearTimeout(ticker);
+  cloudRequest?.abort();
+  cloudRequest = null;
+  speechId = null;
+  speaker.stop();
+  send(audio, 'reset');
+  if (error) {
+    badge =
+      'Speech unavailable. Check your audio output and English voice in Windows Settings. Captions are still on.';
+    sync();
+  } else if (badge.startsWith('Speech unavailable') && settings.speaks) {
+    badge = '';
+    sync();
+  }
+  render({ ...view, phase: view.failed ? 'error' : 'done', caption: null });
+  if (followPending && settings.mic && settings.conversation && !locked && !pending.length && !error) {
+    followPending = false;
+    ticker = setTimeout(() => {
+      if (locked || current || microphone !== 'ready' || !settings.mic || !settings.conversation)
+        return idle();
+      send(audio, 'arm', { follow: true });
+      ticker = setTimeout(idle, 1200);
+    }, 520);
+    return;
+  }
+  followPending = false;
+  ticker = setTimeout(
+    idle,
+    settings.speaks && !error ? 2400 : Math.min(12500, 3400 + 35 * (view.text?.length || 0)),
+  );
+}
+async function nativeSpeak(parts, token) {
+  const spoken = await speaker.speak(parts, settings, (caption) => {
+    if (speechId === token) render({ ...view, caption });
+  });
+  if (speechId === token) finish(!spoken);
+}
+function localSpeak(sentences, token) {
+  if (
+    windows &&
+    (!audioReady ||
+      !webVoices.length ||
+      (settings.voice && nativeVoices.includes(settings.voice) && !webVoices.includes(settings.voice)))
+  )
+    void nativeSpeak(sentences, token);
+  else send(audio, 'speak', { sentences, token });
+}
+async function speakReply(sentences, token, allowCloud, script, tone) {
+  if (
+    (settings.auto && settings.routingMode === 'local') ||
+    !settings.cloudVoice ||
+    !allowCloud ||
+    !audioReady
+  )
+    return localSpeak(sentences, token);
+  const controller = (cloudRequest = new AbortController());
+  cloudStatus = 'Preparing ' + settings.speaker + '…';
+  sync();
+  try {
+    const wav = await cloud.generate(
+      script,
+      { ...settings, tone: tone || settings.tone },
+      models.geminiKey(),
+      controller.signal,
+    );
+    if (speechId !== token || controller.signal.aborted) return;
+    cloudStatus = 'Gemini · ' + settings.speaker + ' · 24 kHz';
+    sync();
+    send(audio, 'wav', { wav, sentences, token, effect: settings.effect });
+  } catch (e) {
+    if (controller.signal.aborted || speechId !== token) return;
+    cloudStatus =
+      (cloud.cooldown > Date.now()
+        ? 'Gemini cooldown. '
+        : e.message?.startsWith('Gemini speech returned')
+          ? e.message + ' '
+          : 'Gemini speech unavailable. ') + 'Using Windows speech.';
+    sync();
+    localSpeak(sentences, token);
+  }
+}
+function present({
+  title,
+  query,
+  text,
+  detail,
+  failed = false,
+  allowCloud = false,
+  preview = false,
+  tone,
+  silent = false,
+}) {
+  if (settings.language === 'hinglish') {
+    text = reply(text, title);
+    if (detail) detail = roman(detail);
+  }
+  const lines = phrases(text);
+  const short = settings.concise && text.length > 380;
+  const sentences = short
+    ? lines
+        .slice(0, 3)
+        .concat(
+          settings.language === 'hinglish'
+            ? 'Baaki Activity mein dekhiye.'
+            : 'The full reply is in Activity.',
+        )
+    : lines;
+  const script = sentences.join(' ');
+  text = text.replace(/<(?:laugh|sigh|short pause)>/gi, ' ');
+  const entry = { title, query, text, detail, failed, time: Date.now() };
+  if (!preview) history.unshift(entry);
+  history.length = Math.min(history.length, 50);
+  sync();
+  if (!silent && (settings.speaks || preview) && (audioReady || windows) && sentences.length) {
+    speechId = randomUUID();
+    render({ ...entry, phase: 'speaking' });
+    send(audio, 'suspend', { interrupt: settings.interrupt && !preview });
+    void speakReply(sentences, speechId, allowCloud, script, tone);
+    ticker = setTimeout(() => finish(true), 185000);
+  } else {
+    view = entry;
+    finish();
+  }
+}
+async function submit(raw, voice = false, follow = false) {
+  if (exiting || locked || !settings.setup) return;
+  if (current) {
+    if (voice) send(audio, 'suspend', { interrupt: settings.interrupt });
+    return;
+  }
+  const query = (settings.language === 'hinglish' ? roman(raw) : String(raw)).trim().slice(0, 12000);
+  if (!query) return;
+
+  if (require('./tasks').hasSecret(query)) {
+    cancel();
+    shouldOverlay = voice || !main.isFocused();
+    present({
+      title: 'Privacy',
+      query: '[credential hidden]',
+      failed: true,
+      text: 'Enter credentials in Connections only.',
+    });
+    return;
+  }
+  cancel();
+  const task = (current = new AbortController());
+  const { signal } = task;
+  shouldOverlay = voice || !main.isVisible() || !main.isFocused();
+  send(audio, 'suspend', { interrupt: settings.interrupt && voice });
+  let title = 'Jarvis';
+  try {
+    const item = plan(query, settings.provider, settings.language);
+    if (item.scope === 'end') {
+      cancel();
+      return;
+    }
+    title = item.title;
+    if (item.scope === 'browser' || item.scope === 'sequence' || item.scope === 'routine')
+      shouldOverlay = true;
+    render({ phase: 'working', query, title });
+    if (follow && item.scope !== 'routine' && !require('./tasks').handsFree(item)) {
+      if (!(await confirmAction('Continue with this follow-up?', query))) throw Error('Cancelled.');
+      signal.throwIfAborted();
+    }
+    const result = await execute(item, {
+      progress(progress) {
+        if (!signal.aborted) render({ phase: 'working', query, title: progress.label, progress });
+      },
+      signal,
+      settings,
+      desktop,
+      browser,
+      models,
+      utility,
+      last: history[0],
+      workspace,
+      selectProject,
+      route(name) {
+        if (!signal.aborted) {
+          clearTimeout(ticker);
+          ticker = setTimeout(() => {
+            if (current === task && view.phase === 'working')
+              render({ ...view, title: name + ' · Still waiting' });
+          }, 7000);
+          title = name;
+          render({ phase: 'working', query, title });
+        }
+      },
+      capture,
+      mute: () => updatePrefs({ mic: false }),
+      open: openPanel,
+      confirm: confirmAction,
+      async uncover() {
+        shouldOverlay = true;
+        hide();
+        if (
+          (main.isFocused() && !['volume', 'media', 'launch'].includes(item.action?.op)) ||
+          item.scope === 'vision'
+        )
+          main.hide();
+        await delay(180);
+      },
+    });
+    if (signal.aborted) return;
+    current = null;
+    clearTimeout(ticker);
+    // Keep local screen reads, files, notes, reminders and screen-derived answers on the PC for speech.
+    const allowCloud =
+      !item.question &&
+      !require('./tasks').hasSecret(result.text) &&
+      !result.private &&
+      !(settings.auto && settings.routingMode === 'local') &&
+      ((item.scope === 'model' && !item.review && !settings.useMemory) ||
+        (item.scope === 'utility' && !['note', 'reminder', 'list', 'status'].includes(item.action?.kind)) ||
+        (item.scope === 'browser' && ['search', 'youtube'].includes(item.action?.kind)) ||
+        (item.scope === 'desktop' && ['volume', 'launch', 'media'].includes(item.action?.op)));
+    followPending =
+      voice &&
+      settings.conversation &&
+      !result.failed &&
+      !['mute', 'panel', 'reset', 'workspace', 'hint', 'saveNote'].includes(item.scope);
+    const music =
+      (result.verified && item.action?.kind === 'youtube') ||
+      (item.steps?.some((s) => s.action.kind === 'youtube') && !result.failed);
+    present({
+      title,
+      query,
+      text: result.text,
+      detail: result.detail,
+      allowCloud,
+      failed: !!result.failed,
+      silent: settings.quietMedia && music,
+    });
+  } catch (e) {
+    if (signal.aborted) return;
+    current = null;
+    clearTimeout(ticker);
+    present({ title, query, text: e.message || 'I could not complete that request.', failed: true });
+  }
+}
+function drain() {
+  if (exiting || !pending.length || locked || view.phase !== 'idle' || current) return;
+  shouldOverlay = true;
+  present(pending.shift());
+}
+function alertUser(item) {
+  pending.push(item);
+  if (!locked && view.phase !== 'idle' && Notification.isSupported())
+    new Notification({ title: 'Jarvis · ' + item.title, body: item.text }).show();
+  drain();
+}
+
+function selectProject(name, create) {
+  if (!workspace) throw new Error('Workspace unavailable.');
+  const project = workspace.select(name, create);
+  if (project !== settings.project) {
+    settings.project = project;
+    history = [];
+    browser.clearContext();
+    models.switchProject();
+    sync();
+  }
+}
+async function handle(win, name, arg) {
+  if (win === audio.webContents) {
+    switch (name) {
+      case 'loaded':
+        audioReady = true;
+        applyAudio();
+        return;
+      case 'voices':
+        webVoices = arg;
+        refreshVoices();
+        return;
+      case 'state':
+        microphone = arg.state;
+        micError = arg.message || '';
+        if (microphone !== 'listening' && view.phase === 'listening') {
+          idle();
+        }
+        sync();
+        return;
+      case 'interrupt':
+        if (settings.interrupt && settings.mic && !locked && (current || speechId)) cancel();
+        return;
+      case 'wake':
+        if (locked || current || !settings.mic || speechId) return;
+        clearTimeout(ticker);
+        shouldOverlay = true;
+        render({ phase: 'listening', query: '', follow: arg?.follow === true });
+        return;
+      case 'partial':
+        if (require('./tasks').hasSecret(arg)) arg = '[credential hidden]';
+        if (view.phase === 'listening') render({ ...view, query: arg });
+        return;
+      case 'level':
+        if (view.phase === 'listening') tell('level', arg);
+        return;
+      case 'request':
+        if (settings.mic && !speechId)
+          void submit(typeof arg === 'string' ? arg : arg.text, true, arg?.follow === true);
+        return;
+      case 'outputLevel':
+        if (speechId && speechId === arg.token) tell('level', arg.energy);
+        return;
+      case 'caption':
+        if (speechId && arg.token === speechId) render({ ...view, caption: arg.text });
+        return;
+      case 'finished':
+        if (speechId && arg.token === speechId) {
+          if (arg.error && arg.cloud) {
+            cloudStatus = 'Playback failed. Using Windows speech.';
+            sync();
+            localSpeak(phrases(view.text), speechId);
+          } else if (windows && arg.error)
+            void nativeSpeak(phrases(view.text).slice(arg.index || 0), speechId);
+          else finish(arg.error);
+        }
+        return;
+    }
+    return;
+  }
+  if (win !== overlay.webContents && win !== main.webContents) return;
+  if (win === overlay.webContents && name === 'overlayReady') {
+    send(overlay, 'view', view);
+    return;
+  }
+  if (name === 'cancel') return cancel();
+  if (name === 'approve' && approval && approval.id === arg?.id) {
+    approval.resolve(arg.ok === true);
+    return;
+  }
+  if (name === 'details') {
+    openPanel('activity');
+    return;
+  }
+  if (win !== main.webContents) return;
+  switch (name) {
+    case 'ready':
+      sync();
+      return;
+    case 'hide':
+      main.hide();
+      return;
+    case 'min':
+      main.minimize();
+      return;
+    case 'quit':
+      app.quit();
+      return;
+    case 'prefs':
+      return updatePrefs(arg);
+    case 'privacy':
+      if (windows) await shell.openExternal('ms-settings:privacy-microphone');
+      return;
+    case 'arm':
+      arm();
+      return;
+    case 'request':
+      void submit(arg);
+      return;
+    case 'clear':
+      history = [];
+      models.thread = null;
+      sync();
+      return;
+    case 'copy': {
+      const item = Number.isInteger(arg) && history[arg];
+      if (item) clipboard.writeText([item.text, item.detail].filter(Boolean).join('\n\n'));
+      return;
+    }
+    case 'voicePreview':
+      if (!settings.setup || locked || current) throw new Error('Finish your request first.');
+      if (settings.cloudVoice && settings.auto && settings.routingMode === 'local')
+        throw Error('Local Auto disables cloud speech. Select a Windows voice to preview.');
+      cancel();
+      shouldOverlay = true;
+      present({
+        preview: true,
+        allowCloud: true,
+        title: settings.cloudVoice ? settings.speaker : 'Windows voice',
+        text:
+          settings.language === 'hinglish'
+            ? 'Namaste, main Jarvis hoon. Bataiye, aaj kya karein?'
+            : 'Hello, I’m Jarvis. What shall we work on today?',
+      });
+      return;
+    case 'workspace': {
+      if (!workspace || !settings.setup || locked) throw new Error('Workspace unavailable.');
+      if (current && !['snapshot', 'read'].includes(arg.op)) throw new Error('Finish your request first.');
+      if (arg.op === 'select') selectProject(arg.name, arg.create === true);
+      if (arg.op === 'memory') workspace.remember(arg.scope, arg.text, arg.id, arg.remove, arg.localOnly);
+      if (arg.op === 'routine') {
+        if (!arg.remove) require('./router').routine(arg.lines, settings.language);
+        workspace.updateRoutine(arg);
+      }
+      if (arg.op === 'versions') return workspace.versions(arg.name);
+      if (arg.op === 'previous') return workspace.previous(arg);
+      if (arg.op === 'purge') return workspace.clearVersions(arg);
+      if (arg.op === 'read') return workspace.read(arg.name);
+      if (arg.op === 'save') return workspace.save(arg);
+      if (arg.op === 'folder') {
+        const result = await shell.openPath(workspace.folder());
+        if (result) throw new Error('Could not open the project folder.');
+      }
+      return workspace.snapshot();
+    }
+    case 'checkModel': {
+      if (
+        !settings.setup ||
+        current ||
+        locked ||
+        view.phase !== 'idle' ||
+        !Object.hasOwn(catalog, arg) ||
+        catalog[arg].agent
+      )
+        throw Error('Choose a saved chat API while Jarvis is idle.');
+      const task = (current = new AbortController());
+      send(audio, 'suspend');
+      const start = Date.now();
+      try {
+        const result = await models.ask('Reply with just the digits of the answer to 12 times 11.', {
+          provider: arg,
+          signal: task.signal,
+          budget: 35000,
+          isolated: true,
+        });
+        return { ok: result.text.includes('132'), duration: Date.now() - start };
+      } finally {
+        if (current === task) {
+          current = null;
+          send(audio, 'reset');
+        }
+        sync();
+      }
+    }
+    case 'detect':
+      detected = await agents.detectAgents();
+      sync();
+      return detected;
+    case 'threads':
+      return models.threads(arg);
+    case 'list':
+      gate(settings.profiles, arg);
+      return models.list(arg);
+    case 'configure':
+    case 'forget':
+    case 'activate':
+    case 'reset':
+      if (current) throw new Error('Finish or cancel the current task first.');
+      if (name === 'configure') {
+        gate(settings.profiles, arg);
+        if (arg.id === 'nvidia') {
+          const choices = await models.list(arg);
+          if (current) throw new Error('Finish your request first.');
+          gate(settings.profiles, arg);
+          if (!choices.includes(arg.model))
+            throw new Error('Choose an available NVIDIA model with Sync models.');
+        }
+        const first = arg.id === 'gemini' && !hasGemini(settings.profiles);
+        models.configure(arg);
+        if (first && arg.cloudVoice === true) updatePrefs({ cloudVoice: true });
+      } else if (typeof arg === 'string' && Object.hasOwn(catalog, arg)) {
+        if (name === 'activate') {
+          if (arg !== 'offline' && !settings.profiles[arg])
+            throw new Error('Configure this connection first.');
+          settings.provider = arg;
+          settings.auto = false;
+          save();
+        } else {
+          if (arg === 'gemini' && name === 'forget') {
+            cancel();
+            cloudStatus = '';
+          }
+          models.reset(arg, name === 'forget');
+          if (settings.provider === 'offline' && settings.auto) {
+            settings.provider = 'gemini';
+            save();
+          }
+        }
+      }
+      sync();
+      return;
+  }
+}
+function init() {
+  readSettings();
+  if (!hasGemini(settings.profiles)) {
+    settings.auto = false;
+    settings.cloudVoice = false;
+  }
+  try {
+    workspace = new Workspace(dataDir, settings.project);
+  } catch {
+    badge = 'Workspace unavailable. Check the Jarvis data folder.';
+  }
+  serveResources();
+  Menu.setApplicationMenu(null);
+  browser = new Browser({ profileDir: path.join(dataDir, 'Browser') });
+  desktop = new Desktop();
+  models = new Models({ settings, vault, save, dataDir, agents });
+  agents
+    .detectAgents()
+    .then((v) => {
+      detected = v;
+      sync();
+    })
+    .catch(() => {});
+  ipcMain.handle('jarvis', async (event, name, arg) => {
+    try {
+      if (
+        event.senderFrame !== event.sender.mainFrame ||
+        !event.senderFrame?.url.startsWith('jarvis://app/ui/')
+      )
+        throw new Error('Untrusted frame.');
+      return { ok: true, value: await handle(event.sender, name, arg) };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  main = windowFor('index', {
+    width: Math.min(1040, area.width),
+    height: Math.min(752, area.height),
+    minWidth: Math.min(730, area.width),
+    minHeight: Math.min(540, area.height),
+    backgroundColor: '#0b0c11',
+    title: 'Jarvis',
+    autoHideMenuBar: true,
+  });
+  main.on('close', (e) => {
+    if (!exiting && settings.setup) {
+      e.preventDefault();
+      main.hide();
+    } else if (!exiting) app.quit();
+  });
+  overlay = windowFor('overlay', {
+    width: 628,
+    height: 164,
+    transparent: true,
+    resizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+  });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  audio = windowFor('audio', { width: 20, height: 20, skipTaskbar: true, focusable: false });
+  main.once('ready-to-show', () => {
+    if (!settings.setup || !process.argv.includes('--background')) openPanel();
+    utility = new Utilities({ dataDir, onAlert: alertUser });
+    sync();
+  });
+  if (windows) {
+    tray = new Tray(nativeImage.createFromPath(file('assets/jarvis.ico')));
+    tray.on('click', () => openPanel('home'));
+    menu();
+  }
+  hotkey = globalShortcut.register('Control+Shift+Space', arm);
+  powerMonitor.on('lock-screen', () => {
+    locked = true;
+    browser.clearContext();
+    models.thread = null;
+    cancel();
+    hide();
+    applyAudio();
+  });
+  powerMonitor.on('unlock-screen', () => {
+    locked = false;
+    applyAudio();
+    drain();
+  });
+  powerMonitor.on('resume', () => {
+    if (settings.mic && !locked) applyAudio();
+  });
+}
+app.on('before-quit', (e) => {
+  if (exiting || !browser) return;
+  e.preventDefault();
+  exiting = true;
+  globalShortcut.unregisterAll();
+  tray?.destroy();
+  tray = null;
+  clearTimeout(nextAlert);
+  utility?.dispose();
+  cancel();
+  Promise.race([Promise.allSettled([desktop.dispose(), browser.dispose()]), delay(2000)]).finally(() =>
+    app.quit(),
+  );
+});
