@@ -36,11 +36,16 @@ function inspectPE(filename, archive) {
 
 async function verify() {
   assert(fs.existsSync(installer), `Missing ${installer}. Run npm run dist first.`);
-  const archiver = await getPath7za();
+  // The full Windows 7-Zip distribution supports reading NSIS directly.
+  const windows7z = process.platform === 'win32' && process.env.ProgramFiles
+    ? path.join(process.env.ProgramFiles, '7-Zip', '7z.exe')
+    : null;
+  const archiver = windows7z && fs.existsSync(windows7z) ? windows7z : await getPath7za();
   const temp = fs.mkdtempSync(path.join(dist, 'verify-'));
   try {
     // Both paths are literal arguments passed directly to 7-Zip, without a shell.
-    execFileSync(archiver, ['e', installer, '-o' + temp, '$PLUGINSDIR/app-64.7z']);
+    execFileSync(archiver, ['e', installer, '-o' + temp, path.join('$PLUGINSDIR', 'app-64.7z')]);
+    assert(fs.existsSync(path.join(temp, 'app-64.7z')), 'NSIS payload missing. Check the installer and 7-Zip NSIS support.');
     execFileSync(archiver, ['x', path.join(temp, 'app-64.7z'), '-o' + temp]);
     const executable = path.join(temp, 'Jarvis.exe');
     const archive = path.join(temp, 'resources', 'app.asar');
@@ -62,7 +67,7 @@ async function verify() {
       'node_modules/playwright-core/index.js',
       'node_modules/vosk-browser/dist/vosk.js',
     ]) {
-      assert(asar.statFile(archive, file)?.size, 'Missing ' + file);
+      assert(asar.statFile(archive, path.normalize(file))?.size, 'Missing ' + file);
     }
     for (const dir of ['src', 'ui', 'assets']) {
       for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true, recursive: true })) {
