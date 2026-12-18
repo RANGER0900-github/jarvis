@@ -1,0 +1,37 @@
+name: Test and package Jarvis
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Check offline speech models
+        run: npm run model
+      - name: Run the standard test suite
+        run: npm test
+      - name: Build the Windows x64 installer
+        run: npm run dist -- --publish never
+      - name: Verify installer payload and executable
+        run: npm run verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Windows-x64
+          path: dist/Jarvis-Setup-*-x64.exe
+          if-no-files-found: error
+          retention-days: 7
