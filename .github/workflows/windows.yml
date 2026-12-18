@@ -2,7 +2,6 @@ name: Test and package Jarvis
 on:
   push:
     branches: [main]
-    tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -90,7 +89,7 @@ jobs:
           compression-level: 0
 
   stage-release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.stage_release)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.stage_release
     needs: windows
     runs-on: ubuntu-latest
     permissions:
