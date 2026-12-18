@@ -1,6 +1,6 @@
 # Verification for Jarvis 3.0.0
 
-Jarvis targets 64-bit Windows 10 22H2 and Windows 11. The build host was Linux. A cross-build, an extracted installer and a Wine check give useful evidence, but cannot certify either native Windows version.
+Jarvis targets 64-bit Windows 10 22H2 and Windows 11. The extended test report below covers a Linux cross-build. The [Windows workflow](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml) builds the release downloads separately on a GitHub-hosted Windows runner. It checks the models and installer payload, runs the standard suite and tests silent installation and removal, including whether an unrelated file survives uninstall. Check the run for the release commit. The runner does not cover interactive setup on Windows 10 and 11.
 
 ## What ran
 
@@ -17,7 +17,7 @@ The complete automated run recorded **84 passed, zero failed and zero skipped**.
 | Windows controls | PowerShell parsed the desktop helper and compiled its C# bindings. Checked native input size, Unicode through stdin, changed targets, expiration and restricted actions. Exercised the speech script with a substitute synthesizer. Windows PowerShell 5.1, UI Automation, OCR, SAPI and real input injection still require Windows. |
 | Connections | Tested chat and Responses payloads, model discovery, redirect rejection, context isolation, approvals and key handling with local services. During the original 1.0 build, separately ran real Codex CLI and Hermes CLI processes and a Hermes Gateway backed by local test responses. Each resumed the same conversation on a second request. The gateway exposed the new session in its list. No personal account or paid cloud endpoint was used. |
 | Packaging | Matched the downloaded Windows Electron runtime against the published SHA-256 manifest. The verifier extracted the NSIS payload, checked the 64-bit executable, icon, execution level, Electron fuses and ASAR integrity, and compared every source, UI and asset file in the archive with the project. |
-| Windows executable | The 3.0 x64 executable launched under Wine 11 on an isolated desktop with GPU and Chromium sandboxing disabled for this compatibility test only. It accepted the permission selections, returned 132 for “calculate 12 times 11” and opened Workspace with the Routines tab. The 19 portable archive files matched the unpacked build byte for byte. The very top of the custom header was cropped under Wine. This Wine environment could not launch the 32-bit NSIS installer bootstrap. Native app launch, Windows key protection, setup and uninstall still require a real Windows test. Both Windows downloads are unsigned. |
+| Windows executable | The 3.0 x64 executable launched under Wine 11 on an isolated desktop with GPU and Chromium sandboxing disabled for this compatibility test only. It accepted the permission selections, returned 132 for “calculate 12 times 11” and opened Workspace with the Routines tab. The 19 portable archive files matched the unpacked build byte for byte. The very top of the custom header was cropped under Wine. This Wine environment could not launch the 32-bit NSIS installer bootstrap. Native app launch, Windows key protection and the interactive setup and uninstall screens still need checks on both target systems. Both Windows downloads are unsigned. |
 
 ## How to run the extended checks
 

@@ -92,6 +92,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${LINK}"
   Delete "$DESKTOP\${LINK}"
   Delete "$INSTDIR\${UNINSTALL_FILENAME}"
-  !include "${PROJECT_DIR}/dist/uninstall-files.nsh"
+  !include "${PROJECT_DIR}\dist\uninstall-files.nsh"
   RMDir "$INSTDIR"
 SectionEnd
