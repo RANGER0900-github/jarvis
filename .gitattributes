@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.tar.gz binary
+*.png binary
+*.ico binary
+*.woff2 binary
+*.jpg binary
+*.wav binary
+*.mp4 binary
+assets/consent.txt -text
+assets/licenses/Apache-2.0.txt -text

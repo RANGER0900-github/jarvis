@@ -2,14 +2,22 @@ name: Test and package Jarvis
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      stage_release:
+        description: Attach the build to an existing version-matched draft release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   windows:
+    outputs:
+      tag: ${{ steps.bundle.outputs.tag }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -26,12 +34,58 @@ jobs:
       - name: Run the standard test suite
         run: npm test
       - name: Build the Windows x64 installer
+        env:
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: 2
         run: npm run dist -- --publish never
       - name: Verify installer payload and executable
         run: npm run verify
+      - name: Prepare release files and SHA-256 checksums
+        id: bundle
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Version mismatch" }
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          $out = (New-Item -ItemType Directory -Path bundle).FullName
+          Copy-Item "dist/Jarvis-Setup-$version-x64.exe" $out
+          Copy-Item docs/*.mp4,docs/*.wav $out
+          git archive --format=zip --prefix=Jarvis/ --output="$out/Jarvis-$version-Source.zip" HEAD
+          if ($LASTEXITCODE) { throw "Source archive failed" }
+          Push-Location dist/win-unpacked
+          7z a -tzip -mx=3 "$out/Jarvis-$version-Windows-x64.zip" .
+          if ($LASTEXITCODE) { throw "Windows archive failed" }
+          Pop-Location
+          $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $_.Name
+          }
+          $sums | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: Jarvis-Windows-x64
-          path: dist/Jarvis-Setup-*-x64.exe
+          path: bundle/
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0
+
+  stage-release:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.stage_release)
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Jarvis-Windows-x64
+          path: bundle
+      - name: Attach verified downloads to the matching draft
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" ./* --clobber

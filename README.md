@@ -169,3 +169,9 @@ npm run verify
 
 The installer and unpacked application appear in `dist`. To regenerate the speech archives, use `npm run model -- --restore`. It checks each original ZIP against a pinned SHA-256 before repacking. The build scripts use tar and curl, plus unzip for a restore on Linux. See [verification](docs/verification.md) for extended test options, sources and the Windows acceptance checklist. Third-party notices are in [assets/licenses](assets/licenses/NOTICE.txt).
 
+
+## Windows automation
+
+Pushes to main and pull requests run the standard tests, verify the two speech models, build the Windows x64 installer and check its payload. Find the installer, portable and source ZIPs, preview, voice sample and checksums in the **Jarvis-Windows-x64** workflow artifact.
+
+For maintainers, create a draft GitHub release with a tag matching the package version, such as `v3.0.0`. Use **Actions → Test and package Jarvis → Run workflow** on main and select the option to attach files, or push the matching version tag. The workflow can replace files in a matching draft only. Review the files before publishing. No Gemini or NVIDIA keys are required for this workflow.
