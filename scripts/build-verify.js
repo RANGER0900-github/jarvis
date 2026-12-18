@@ -57,6 +57,10 @@ async function verify() {
     assert.equal(JSON.parse(asar.extractFile(archive, 'package.json')).version, version);
     for (const file of [
       'src/main.js',
+      'node_modules/echarts/dist/echarts.min.js',
+      'node_modules/pdfjs-dist/build/pdf.min.mjs',
+      'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
+      'node_modules/linkedom/cjs/index.js',
       'src/desktop.ps1',
       'assets/voice.tar.gz',
       'assets/hindi.tar.gz',

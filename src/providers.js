@@ -165,6 +165,8 @@ class Routing {
                   ];
     const candidates = Object.values(this.settings.profiles).filter(
       (p) =>
+        (this.settings.cloud !== false || localProfile(p)) &&
+        (this.settings.agentTools !== false || !['gateway', 'codex', 'hermes'].includes(p.id)) &&
         p.auto !== false &&
         (mode !== 'local' || localProfile(p)) &&
         !this.remaining(p) &&

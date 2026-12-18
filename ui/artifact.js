@@ -1,0 +1,503 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const esc = (s) =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const fmt = (n) =>
+  Math.round(n).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const standalone = !window.jarvis;
+const say = (s) => {
+  if ($('feedback')) $('feedback').textContent = s;
+};
+let a,
+  chart,
+  old,
+  mode = 'chart',
+  saving,
+  busy = false,
+  timer;
+function send(op, extra = {}) {
+  if (!standalone) return window.jarvis.call('artifact', { op, id: a?.id, version: a?.version, ...extra });
+}
+function error(e) {
+  say(e.message || 'Could not complete this action.');
+}
+const table = (rows) =>
+  '<div class="table"><table>' +
+  rows
+    .map(
+      (r, i) =>
+        '<tr>' +
+        r.map((x) => (i ? '<td>' + inline(x) + '</td>' : '<th>' + esc(x) + '</th>')).join('') +
+        '</tr>',
+    )
+    .join('') +
+  '</table></div>';
+const inline = (s) =>
+  esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\[(\d+)\]/g, (_, n) =>
+      a.sources?.[Number(n) - 1] ? '<a href="#ref' + n + '">[' + n + ']</a>' : _,
+    );
+function textBlock(body) {
+  let i = 0;
+  return (
+    '<div class="copy ' +
+    (a.kind === 'visual' ? 'flow' : '') +
+    '">' +
+    String(body || '')
+      .split(/\n/)
+      .map((line) => {
+        const s = line.trim();
+        if (!s || (a.table && s.startsWith('|'))) return '';
+        if (/^#+ /.test(s)) return '<h2>' + inline(s.replace(/^#+ /, '')) + '</h2>';
+        if (/^(?:\d+[.)]|[-*])\s/.test(s))
+          return (
+            '<div class="step"><span class="index">' +
+            String(++i).padStart(2, '0') +
+            '</span><div>' +
+            inline(s.replace(/^(?:\d+[.)]|[-*])\s*/, '')) +
+            '</div></div>'
+          );
+        return '<p>' + inline(s) + '</p>';
+      })
+      .join('') +
+    '</div>'
+  );
+}
+function refs() {
+  if (!a.sources?.length) return '';
+  return (
+    '<details id="references"><summary>Sources & evidence · ' +
+    a.sources.length +
+    '</summary>' +
+    a.sources
+      .map((s, i) => {
+        let url;
+        try {
+          url = new URL(s.url);
+          if (url.protocol !== 'https:') return '';
+        } catch {
+          return '';
+        }
+        return (
+          '<div class="source" id="ref' +
+          (i + 1) +
+          '"><span class="index">' +
+          (i + 1) +
+          '</span><div><strong><a href="' +
+          esc(url.href) +
+          '" data-link="' +
+          i +
+          '">' +
+          esc(s.title) +
+          '</a></strong><small>' +
+          esc(url.hostname) +
+          (s.date ? ' · Published ' + esc(s.date.slice(0, 10)) : '') +
+          ' · Checked ' +
+          esc(s.checked.slice(0, 10)) +
+          '</small><p class="note">' +
+          esc(s.excerpt.slice(0, 450)) +
+          '</p></div></div>'
+        );
+      })
+      .join('') +
+    '</details>'
+  );
+}
+const colors = ['#71eed6', '#a49aff', '#f6bd6b'];
+function graph(labels, series, currency = false, bar = false) {
+  chart?.dispose();
+  chart = echarts.init($('plot'), null, { renderer: 'svg' });
+  chart.setOption({
+    animation: !a.reduce && !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    animationDuration: 530,
+    color: colors,
+    grid: { left: 6, right: 12, top: 16, bottom: 4, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      renderMode: 'richText',
+      confine: true,
+      valueFormatter: (v) => (currency ? fmt(v) : v),
+    },
+    xAxis: {
+      type: 'category',
+      boundaryGap: bar,
+      data: labels,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: '#949ab2', hideOverlap: true },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: {
+        color: '#949ab2',
+        formatter: (n) =>
+          new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 }).format(n),
+      },
+      splitLine: { lineStyle: { color: '#8f96c225', type: 'dashed' } },
+    },
+    series: series.map(([name, data], i) => ({
+      name,
+      data,
+      type: bar ? 'bar' : 'line',
+      smooth: 0.23,
+      showSymbol: false,
+      lineStyle: { width: i ? 2 : 3, type: i === 1 ? 'dashed' : 'solid' },
+      itemStyle: { borderRadius: 6 },
+      areaStyle:
+        !i && !bar
+          ? {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: '#60efcf60' },
+                { offset: 1, color: '#60efcf00' },
+              ]),
+            }
+          : undefined,
+    })),
+  });
+}
+function project() {
+  const p = a.params;
+  const { paid, sip, gain, points, rd, term } = calculateSIP(p, a.bank);
+  $('estimate').textContent = fmt(sip);
+  $('totals').innerHTML =
+    '<div><small>Total invested</small><b>' +
+    fmt(paid) +
+    '</b></div><div><small>Projected growth</small><b class="mint">' +
+    fmt(gain) +
+    '</b></div>' +
+    (term
+      ? '<div><small>Canara RD · ' + term.rate + '%</small><b>' + fmt(rd) + '</b></div>'
+      : '<div><small>Growth multiple</small><b>' + (sip / paid).toFixed(2) + '×</b></div>');
+  $('legend').innerHTML =
+    '<span>SIP projection</span><span>Contributions</span>' + (term ? '<span>Recurring deposit</span>' : '');
+  $('bank').textContent = term
+    ? 'Canara Bank · ' +
+      term.period +
+      ' · ' +
+      term.rate +
+      '% p.a. · Effective ' +
+      a.bank.effective +
+      '. Quarterly compounding, estimated with monthly equivalents for general public deposits below ₹3 crore.'
+    : a.canara
+      ? a.bank
+        ? 'No matching deposit for these inputs. Use fixed monthly instalments in multiples of ₹50 and an eligible term up to ten years.'
+        : 'Bank rate unavailable. Check official sources or refresh. No deposit rate was assumed.'
+      : '';
+  const series = [
+    ['SIP', [0, ...points.map((x) => x.sip)]],
+    ['Invested', [0, ...points.map((x) => x.paid)]],
+  ];
+  if (term) series.push(['Deposit', [0, ...points.map((x) => x.rd)]]);
+  if (mode === 'chart') graph(['0', ...points.map((x) => 'Y' + x.year)], series, true);
+  else
+    $('yearsTable').innerHTML = table([
+      ['Year', 'Invested', 'SIP', ...(term ? ['RD'] : [])],
+      ...points.map((x) => [x.year, fmt(x.paid), fmt(x.sip), ...(term ? [fmt(x.rd)] : [])]),
+    ]);
+}
+const inputs = [
+  ['monthly', 'Monthly SIP · ₹', 1, 10000000, 100000, 500],
+  ['years', 'Duration · years', 1, 50, 40, 1],
+  ['rate', 'Expected return · %', -50, 50, 30, 0.5],
+  ['step', 'Yearly step-up · %', 0, 30, 30, 1],
+];
+function calculator() {
+  return (
+    '<div class="grid"><div class="card"><h3>Investment details</h3><div class="fields">' +
+    inputs
+      .map(
+        ([k, label, min, max, limit, step]) =>
+          '<label><div class="line">' +
+          label +
+          '<input id="' +
+          k +
+          '" type="number" min="' +
+          min +
+          '" max="' +
+          max +
+          '" step="' +
+          (k === 'years' ? 1 : 'any') +
+          '" value="' +
+          a.params[k] +
+          '"></div><input aria-label="' +
+          label +
+          '" type="range" id="r' +
+          k +
+          '" min="' +
+          (k === 'monthly' ? 500 : k === 'rate' ? 0 : min) +
+          '" max="' +
+          limit +
+          '" step="' +
+          step +
+          '" value="' +
+          a.params[k] +
+          '"></label>',
+      )
+      .join('') +
+    '</div><small>Amounts in Indian rupees. Adjust a slider or type an exact value.</small></div><div class="card"><div class="topline"><div><small>Projected value</small><div id="estimate" class="value"></div></div><div class="switch"><button class="active" id="chartMode">Chart</button><button id="tableMode">Table</button></div></div><div id="legend" class="legend"></div><div id="plot"></div><div id="yearsTable" hidden></div><div class="numbers" id="totals"></div></div></div><div class="note" id="bank"></div><details><summary>How the projection works</summary><p class="note">The contribution is invested at the start of each month. The balance grows by the assumed annual percentage divided by twelve. The optional increase applies each year. Returns are hypothetical and exclude taxes and fees. SIP returns depend on markets. A bank deposit follows its own terms.</p></details>'
+  );
+}
+async function flush() {
+  clearTimeout(timer);
+  if (standalone || a?.kind !== 'sip') return;
+  if (saving) await saving;
+  if (JSON.stringify(a.params) === old) return;
+  const params = { ...a.params };
+  const id = a.id;
+  saving = send('adjust', { params })
+    .then((r) => {
+      if (a.id === id) {
+        a.version = r.version;
+        old = JSON.stringify(params);
+        versions(r.versions);
+        say('Saved · v' + a.version);
+      }
+    })
+    .finally(() => {
+      saving = null;
+    });
+  await saving;
+}
+function setupCalc() {
+  old = JSON.stringify(a.params);
+  for (const [k] of inputs) {
+    for (const input of [$(k), $('r' + k)]) {
+      input.oninput = () => {
+        if (!input.value || !input.validity.valid) {
+          say('Enter a value within range.');
+          return;
+        }
+        a.params[k] = Number(input.value);
+        (input === $(k) ? $('r' + k) : $(k)).value = input.value;
+        project();
+        clearTimeout(timer);
+        timer = setTimeout(() => flush().catch(error), 460);
+      };
+      input.onchange = () => {
+        input.value = a.params[k];
+      };
+    }
+  }
+  const choose = (m) => {
+    mode = m;
+    $('plot').hidden = m !== 'chart';
+    $('yearsTable').hidden = m === 'chart';
+    $('chartMode').classList.toggle('active', m === 'chart');
+    $('tableMode').classList.toggle('active', m !== 'chart');
+    project();
+  };
+  $('chartMode').onclick = () => choose('chart');
+  $('tableMode').onclick = () => choose('table');
+  choose('chart');
+}
+function setupData() {
+  const [head, ...data] = a.table;
+  const choices = head.map((name, i) => '<option value="' + i + '">' + esc(name) + '</option>').join('');
+  $('category').innerHTML = $('metric').innerHTML = choices;
+  $('metric').value = '1';
+  const update = () => {
+    const rows = data.filter((row) => row.join(' ').toLowerCase().includes($('filter').value.toLowerCase()));
+    const numbers = rows.map((row) => Number(String(row[$('metric').value]).replace(/[,₹$%]/g, '')));
+    $('plot').hidden = !rows.length || numbers.some((n) => !Number.isFinite(n));
+    if (!$('plot').hidden)
+      graph(
+        rows.map((r) => r[$('category').value]),
+        [[head[$('metric').value], numbers]],
+        false,
+        $('kind').value === 'bar',
+      );
+    $('dataset').innerHTML = table([head, ...rows]);
+  };
+  for (const id of ['category', 'metric', 'filter', 'kind']) $(id).oninput = update;
+  update();
+}
+function versions(items) {
+  if (!standalone)
+    $('versions').innerHTML = items.map((v) => '<option value="' + v + '">v' + v + '</option>').join('');
+}
+function render(data) {
+  a = data.artifact;
+  mode = 'chart';
+  chart?.dispose();
+  chart = null;
+  clearTimeout(timer);
+  $('paper').classList.toggle('reduce', !!a.reduce);
+  $('paper').hidden = false;
+  const title = {
+    sip: 'Investment planner',
+    app: 'Interactive app',
+    table: 'Data explorer',
+    guide: 'Step-by-step guide',
+    compare: 'Comparison',
+    report: 'Document',
+    research: 'Research notes',
+    media: 'Web collection',
+    choice: 'Investment planner',
+    visual: 'Visual guide',
+  }[a.kind];
+  let html =
+    '<div class="eyebrow">' +
+    esc(title || 'Artifact') +
+    '</div><h1>' +
+    esc(a.title) +
+    '</h1><div class="small">' +
+    esc(
+      a.kind === 'sip'
+        ? 'Explore a monthly investment over time. Returns are illustrative.'
+        : a.method || 'Saved in ' + data.project,
+    ) +
+    '</div>';
+  if (a.shot?.startsWith('data:image/'))
+    html += '<img width="100%" src="' + esc(a.shot) + '" alt="App preview">';
+  if (a.kind === 'sip') html += calculator();
+  if (a.kind === 'choice')
+    html +=
+      '<div class="actions"><button data-bank="canara">Canara Bank · India</button><button data-bank="canada">India vs Canada</button></div>';
+  if (a.kind === 'app') html += '<div id="guest"></div>';
+  if (a.kind === 'table')
+    html +=
+      '<div class="actions"><select aria-label="Category" id="category"></select><select aria-label="Series" id="metric"></select><select aria-label="Chart type" id="kind"><option value="bar">Bars</option><option value="line">Line</option></select><input type="search" id="filter" placeholder="Filter rows…"></div><div id="plot"></div><div id="dataset"></div>';
+  else if (a.table) html += table(a.table);
+  html += textBlock(a.body);
+  if (a.media)
+    html += a.media
+      .map(
+        (m, i) =>
+          '<div class="source"><span class="index">' +
+          (i + 1) +
+          '</span><div><strong>' +
+          esc(m.title || m.kind) +
+          '</strong><small>' +
+          esc(m.url.slice(0, 130)) +
+          '</small></div><button data-media="Analyze ' +
+          (i + 1) +
+          '">Analyze</button><button data-media="Save ' +
+          (i + 1) +
+          '">Save</button></div>',
+      )
+      .join('');
+  $('paper').innerHTML = html + refs();
+  if (a.kind === 'sip') setupCalc();
+  if (a.kind === 'table') setupData();
+  if (standalone) return;
+  $('source').hidden = true;
+  $('code').textContent = 'Code';
+  $('code').hidden = a.kind === 'choice';
+  $('refresh').hidden = !a.request || a.kind === 'choice';
+  $('export').hidden = a.kind === 'choice';
+  $('export').querySelector('[value="csv"]').disabled = !a.table && a.kind !== 'sip';
+  $('versions').hidden = a.kind === 'choice';
+  versions(data.versions);
+  say('Saved · v' + a.version);
+  $('paper').parentElement.scrollTop = 0;
+  if (a.kind === 'app') position();
+}
+function position() {
+  if (standalone || a?.kind !== 'app') return;
+  const r = $('guest').getBoundingClientRect();
+  const y = Math.max(r.y, document.querySelector('header').offsetHeight);
+  const bottom = Math.min(r.bottom, document.querySelector('footer').offsetTop);
+  send('bounds', { rect: { x: r.x, y, width: r.width, height: bottom - y } }).catch(error);
+}
+addEventListener('resize', () => {
+  chart?.resize();
+  position();
+});
+async function edit(text) {
+  if (busy || !text.trim()) return;
+  await flush();
+  await send('edit', { text });
+  $('revise').querySelector('input').value = '';
+}
+if (standalone) {
+  render({
+    artifact: JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(atob($('payload').textContent), (c) => c.charCodeAt(0))),
+    ),
+    project: 'Jarvis',
+  });
+} else {
+  document.querySelector('main').onscroll = position;
+  window.jarvis.listen((type, data) => {
+    if (type === 'artifact') render(data);
+    if (type === 'view') {
+      busy = ['working', 'approval', 'listening'].includes(data.phase);
+      $('send').textContent = busy ? '■' : '↑';
+      if (busy) say(data.phase === 'approval' ? 'Review the request above' : data.title || 'Listening…');
+      else if (data.phase === 'error') say(data.text);
+      else if (data.phase === 'done') say('Saved · v' + a.version);
+    }
+  });
+  $('revise').onsubmit = (e) => {
+    e.preventDefault();
+    if (busy) return window.jarvis.call('cancel');
+    edit($('revise').querySelector('input').value).catch(error);
+  };
+  $('paper').onclick = (e) => {
+    const d = e.target.dataset;
+    if (d.bank)
+      edit(
+        (d.bank === 'canada' ? 'India and Canada' : 'Canara') +
+          ' bank SIP calculator ' +
+          a.request.replace(/indian? canada bank/gi, ''),
+      ).catch(error);
+    if (d.media) edit(d.media).catch(error);
+    if (d.link !== undefined) {
+      e.preventDefault();
+      send('link', { index: Number(d.link) }).catch(error);
+    }
+    if (e.target.hash?.startsWith('#ref')) $('references').open = true;
+  };
+  for (const id of ['close', 'full', 'library', 'refresh'])
+    $(id).onclick = async () => {
+      try {
+        await flush();
+        await send(id);
+      } catch (e) {
+        error(e);
+      }
+    };
+  $('code').onclick = async () => {
+    await flush();
+    $('paper').hidden = !$('paper').hidden;
+    $('source').hidden = !$('paper').hidden;
+    $('code').textContent = $('source').hidden ? 'Code' : 'Preview';
+    $('source').textContent =
+      a.html || (a.kind === 'sip' ? calculateSIP.toString() + '\n\n' : '') + JSON.stringify(a, null, 2);
+    position();
+    chart?.resize();
+  };
+  $('versions').onchange = async (e) => {
+    const n = +e.target.value;
+    try {
+      await flush();
+      await send('restore', { n });
+    } catch (e) {
+      error(e);
+    }
+  };
+  $('export').onchange = async (e) => {
+    const format = e.target.value;
+    e.target.value = '';
+    if (!format) return;
+    try {
+      await flush();
+      say('Exporting…');
+      await send('export', { format });
+      say('Saved · Open exports');
+    } catch (e) {
+      error(e);
+    }
+  };
+  $('feedback').onclick = () => send('folder').catch(error);
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (busy) window.jarvis.call('cancel');
+      else $('close').click();
+    }
+  });
+}

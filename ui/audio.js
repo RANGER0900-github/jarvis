@@ -129,6 +129,9 @@ window.jarvis.listen((what, data) => {
       else if (mic.state !== 'off') mic.stop();
       listVoices();
       break;
+    case 'stopSpeech':
+      stop();
+      break;
     case 'arm':
       stop();
       mic.suspend(false);

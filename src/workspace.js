@@ -353,4 +353,4 @@ class Workspace {
     };
   }
 }
-module.exports = { Workspace, parseWorkspace, relativeName, unwrap };
+module.exports = { directory, Workspace, parseWorkspace, relativeName, unwrap };

@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jarvis</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">
-<script defer src="orb.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script>
+<script defer src="orb.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script><script defer src="hub.js"></script><link rel="stylesheet" href="hub.css">
 </head>
 <body>
 <header>
@@ -38,8 +38,9 @@
     <div class="controls">
       <div class="controlCluster"><button id="provider"><i data-i="Cpu"></i><span>On device</span><i data-i="ChevronDown"></i></button>
       <button id="auto" class="chip" aria-pressed="false" title="Route requests between configured models"><i data-i="Sparkles"></i>Auto</button>
+      <button class="chip" id="permissions"><i data-i="ShieldCheck"></i><span>Ask first</span></button>
       <div id="switcher" hidden></div></div>
-      <div class="controlCluster"><button id="lang" class="chip" title="Switch spoken language">English</button>
+      <div class="controlCluster"><button class="chip" id="studio"><i data-i="Layers"></i>Studio</button><button id="lang" class="chip" title="Switch spoken language">English</button>
       <button id="status"><b class="dot"></b><span>Microphone off</span></button></div>
     </div>
     <div class="sky">
@@ -52,7 +53,7 @@
     </div>
     <div class="dock">
       <form id="ask">
-        <i data-i="MessageSquareText"></i>
+        <button id="attach" type="button" title="Attach a file" aria-label="Attach an image, video, PDF or CSV">+</button><button id="attached" type="button" hidden></button>
         <input type="text" id="query" placeholder="Ask Jarvis anything…" maxlength="12000" autocomplete="off" aria-label="Ask Jarvis">
         <button type="button" class="mutebtn" id="sound" title="Toggle spoken replies" aria-label="Toggle spoken replies"></button>
         <button class="talk" id="talk" aria-label="Start listening"></button>
@@ -61,7 +62,7 @@
       <div class="shortcuts">
         <button data-query="Play Yellow by Coldplay on YouTube"><i data-i="CirclePlay"></i>Play on YouTube<i data-i="ArrowUpRight"></i></button>
         <button data-query="Read my screen"><i data-i="Monitor"></i>Read my screen<i data-i="ArrowUpRight"></i></button>
-        <button data-query="Set a timer for 5 minutes"><i data-i="Timer"></i>Set a timer<i data-i="ArrowUpRight"></i></button>
+        <button data-query="Build a SIP calculator"><i data-i="Sparkles"></i>Build a calculator<i data-i="ArrowUpRight"></i></button>
       </div>
     </div>
   </section>
@@ -136,9 +137,11 @@
       <div class="row"><h2>Settings</h2><button id="quit" class="secondary"><i data-i="Power"></i>Quit Jarvis</button></div>
       <p id="kbd"></p>
       <div id="preferences"></div>
-      <p class="fine">Jarvis 3.0.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+      <p class="fine">Jarvis 4.0.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
     </div>
   </section>
 </main>
+<dialog id="hub"><div class="hubTitle"><img src="/assets/jarvis.svg" alt="" width="29"><b>Jarvis Studio</b><small id="hubProject"></small><button id="dismiss" aria-label="Close Studio">×</button></div>
+<div id="hubTabs"></div><div id="hubContent"></div><div id="hubMessage" role="status"></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

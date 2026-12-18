@@ -30,7 +30,10 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
   if (!ids.length && automatic && settings.routingMode === 'local')
     throw Error('Enable Ollama, LM Studio or another loopback chat server in Connections.');
   if (!ids.length) throw new Error('No Auto connection is available. Check Connections and cooldowns.');
-  const context = settings.useMemory && workspace && !review ? workspace.context(prompt) : '';
+  const context =
+    settings.projectTools !== false && settings.useMemory && workspace && !review
+      ? workspace.context(prompt)
+      : '';
   let last;
   const visited = new Set();
   for (const id of ids) {

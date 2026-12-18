@@ -1,0 +1,269 @@
+'use strict';
+const { directory } = require('./workspace');
+const { hasSecret } = require('./tasks');
+const { randomUUID, createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const YAML = require('yaml');
+const permissions = ['browser', 'desktop', 'research', 'projectTools', 'media', 'cloud', 'agentTools'];
+function access(settings, update) {
+  if (!['ask', 'custom', 'full'].includes(update?.mode)) throw Error('Invalid access mode.');
+  const previous = settings.beforeFull;
+  if (update.mode === 'full' && !previous)
+    settings.beforeFull = Object.fromEntries(permissions.map((k) => [k, settings[k] !== false]));
+  for (const k of permissions) {
+    if (update.mode === 'full') settings[k] = true;
+    else if (update.mode === 'ask' && previous) settings[k] = previous[k] === true;
+    else if (update.mode === 'custom' && typeof update[k] === 'boolean') settings[k] = update[k];
+  }
+  settings.access = update.mode;
+  if (update.mode !== 'full') delete settings.beforeFull;
+}
+function enabled(settings, name) {
+  if (settings[name] === false)
+    throw Error(
+      'Enable ' +
+        ({ projectTools: 'project tools', agentTools: 'external agents' }[name] || name) +
+        ' in Permissions.',
+    );
+}
+const builtin = {
+  research: [
+    'Web research',
+    'Prioritize primary sources. Cite evidence by its supplied number. Preserve uncertainty and date-sensitive facts.',
+  ],
+  finance: [
+    'Investment projections',
+    'Distinguish hypothetical fund performance from contractual deposits. Retain currency and compounding assumptions.',
+  ],
+  chart: [
+    'Charts & CSV',
+    'Compare numerical series with clear units, labels and meaningful scales. Preserve missing values.',
+  ],
+  report: [
+    'Reports & PDF',
+    'Lead with findings. Use descriptive headings, short paragraphs, tables and traceable sources.',
+  ],
+  app: [
+    'Mini-app design',
+    'Build a polished, self-contained offline interface. Include accessible labels, empty states and responsive layout.',
+  ],
+  media: [
+    'Images & video',
+    'Describe visible evidence and timestamps. State when sampling is incomplete. Do not infer audio from images.',
+  ],
+  collect: [
+    'Web media collection',
+    'Select public media URLs. Preserve the source and any available author or licensing information.',
+  ],
+  compare: [
+    'Comparisons',
+    'Use the same criteria, separate costs from benefits and explain which option fits each need.',
+  ],
+  guide: [
+    'Plans & study guides',
+    'Break work into ordered steps. State dependencies, expected outcomes and checks.',
+  ],
+  visual: [
+    'Timelines & diagrams',
+    'Use short connected steps in chronological or dependency order, with one explanation per step.',
+  ],
+  check: [
+    'Quality checks',
+    'Check units, totals, dates, citations, accessibility and consistency before delivery.',
+  ],
+};
+function parseSkill(raw, source) {
+  if (typeof raw !== 'string' || Buffer.byteLength(raw) > 64000 || hasSecret(raw))
+    throw Error('Select a credential-free SKILL.md under 64 KB.');
+  const match = raw.replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]+)$/);
+  if (!match) throw Error('Expected SKILL.md with YAML metadata.');
+  const meta = YAML.parse(match[1], { schema: 'failsafe', maxAliasCount: 0 });
+  if (
+    !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(meta?.name || '') ||
+    meta.name.length > 64 ||
+    Object.hasOwn(builtin, meta.name) ||
+    typeof meta.description !== 'string' ||
+    !meta.description.trim() ||
+    !match[2].trim()
+  )
+    throw Error('Choose a unique lowercase skill name and include a description and instructions.');
+  return {
+    name: meta.name,
+    description: meta.description.slice(0, 600),
+    instructions: match[2].trim(),
+    license: String(meta.license || 'Not specified').slice(0, 200),
+    source,
+    hash: createHash('sha256').update(raw).digest('hex'),
+  };
+}
+function read(file, fallback) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return fallback;
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 24 * 1024 * 1024)
+    throw Error('Unsafe or oversized project data.');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+function write(file, obj) {
+  const data = JSON.stringify(obj);
+  if (Buffer.byteLength(data) > 24 * 1024 * 1024) throw Error('This project record is too large.');
+  const tmp = file + '.' + randomUUID();
+  fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600, flush: true });
+  try {
+    fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+const clean = (text) =>
+  String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+const cost = (m) => Math.ceil(Buffer.byteLength(m.content || '') / 3) + 6;
+function compact(messages, budget = 12000) {
+  // Local extractive summarization keeps confirmed decisions ahead of ordinary discussion.
+  const rest = messages.slice();
+  let tokens = messages.reduce((s, m) => s + cost(m), 0);
+  const removed = [];
+  if (tokens >= budget * 0.7)
+    while (rest.length > 2 && tokens > budget * 0.4) {
+      for (const m of rest.splice(0, 2)) {
+        removed.push(m);
+        tokens -= cost(m);
+      }
+    }
+  return { rest, removed };
+}
+function summarize(old, messages) {
+  const lines = (old || '').split('\n').filter(Boolean);
+  for (const { role, content } of messages) {
+    if (!content || hasSecret(content)) continue;
+    const sentence = clean(content).slice(0, 240);
+    if (!sentence) continue;
+    lines.push((role === 'user' ? 'User · ' : 'Answer · ') + sentence);
+  }
+  const unique = [...new Set(lines)];
+  const decisions = unique
+    .filter(
+      (x) =>
+        /^User · /i.test(x) &&
+        /\b(decided|prefer|choose|use|selected|need|must|budget|goal|keep|deadline|chahiye|rakho|pasand|monthly|always)\b/i.test(
+          x,
+        ),
+    )
+    .slice(-8);
+  return [...new Set([...decisions, ...unique.slice(-10)])].join('\n').slice(0, 4300);
+}
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+class Library {
+  constructor(workspace) {
+    this.workspace = workspace;
+    this.reset();
+  }
+  reset() {
+    this.active = null;
+    this.focus = '';
+    this.pending = null;
+    this.attachment = null;
+    this.choices = null;
+  }
+  dir(...parts) {
+    return directory(this.workspace.root, ['projects', this.workspace.active, 'studio', ...parts]);
+  }
+  file(name) {
+    return path.join(this.dir(), name + '.json');
+  }
+  data(id) {
+    if (!uuid.test(id)) throw Error('Unknown artifact.');
+    return read(this.file(id), []);
+  }
+  list() {
+    return fs
+      .readdirSync(this.dir())
+      .filter((x) => uuid.test(x.slice(0, -5)) && x.endsWith('.json'))
+      .map((x) => {
+        const versions = this.data(x.slice(0, -5)),
+          a = versions.at(-1);
+        return a && { id: a.id, title: a.title, kind: a.kind, at: a.at, version: a.version };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.at - a.at);
+  }
+  select(id) {
+    const a = this.data(id).at(-1);
+    if (!a) throw Error('Artifact unavailable.');
+    this.active = a;
+    this.focus = 'artifact';
+    return a;
+  }
+  save(content, id, expected) {
+    const versions = id ? this.data(id) : [];
+    const last = versions.at(-1);
+    if (id && (!last || expected !== last.version))
+      throw Error('This version changed. Reopen the current artifact.');
+    const a = { ...content, id: id || randomUUID(), at: Date.now(), version: (last?.version || 0) + 1 };
+    if (hasSecret(JSON.stringify(a))) throw Error('Remove credentials before saving an artifact.');
+    if (Buffer.byteLength(JSON.stringify(a)) > 1800000)
+      throw Error('Artifact exceeds the project size limit.');
+    write(this.file(a.id), [...versions.slice(-10), a]);
+    this.active = a;
+    this.focus = 'artifact';
+    return a;
+  }
+  restore(n) {
+    const a = this.active,
+      v = this.data(a?.id).find((x) => x.version === n);
+    if (!v) throw Error('That version is unavailable.');
+    return this.save(v, a.id, a.version);
+  }
+  remove(id) {
+    this.data(id);
+    fs.unlinkSync(this.file(id));
+    if (this.active?.id === id) this.active = null;
+  }
+  export(name, ext, bytes) {
+    const folder = this.dir('exports');
+    const file = path.join(
+      folder,
+      'Jarvis-' +
+        name.replace(/[^a-z0-9-]+/gi, '-').slice(0, 50) +
+        '-' +
+        randomUUID().slice(0, 8) +
+        '.' +
+        ext,
+    );
+    fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
+    return file;
+  }
+  notes() {
+    return read(this.file('summaries'), {});
+  }
+  remember(key, value) {
+    if (!/^[a-z][\w-]{0,55}$/.test(key) || ['constructor', 'prototype'].includes(key) || hasSecret(value))
+      throw Error('Invalid summary or sensitive content.');
+    const obj = this.notes();
+    if (value) obj[key] = String(value).slice(0, 4300);
+    else delete obj[key];
+    write(this.file('summaries'), obj);
+  }
+  forget() {
+    write(this.file('summaries'), {});
+  }
+  skills() {
+    return read(this.file('skills'), []);
+  }
+  skill(item, remove = false) {
+    const rows = this.skills().filter((s) => s.name !== item.name);
+    if (!remove) rows.push(item);
+    if (rows.length > 50) throw Error('Remove a skill before adding another.');
+    write(this.file('skills'), rows);
+  }
+  log(event) {
+    const file = this.file('actions');
+    write(file, [{ at: Date.now(), ...event }, ...read(file, []).slice(0, 99)]);
+  }
+  actions() {
+    return read(this.file('actions'), []);
+  }
+}
+module.exports = { Library, access, enabled, permissions, builtin, compact, summarize, parseSkill };

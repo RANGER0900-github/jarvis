@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jarvis Studio</title>
+    <link rel="stylesheet" href="artifact.css" />
+    <script defer src="/node_modules/echarts/dist/echarts.min.js"></script>
+    <script defer src="finance.js"></script>
+    <script defer src="artifact.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/assets/jarvis.svg" width="28" alt="" />Studio</div>
+      <button id="library">Library</button><span id="space"></span>
+      <select aria-label="Restore version" id="versions"></select
+      ><button id="code">Code</button><button id="refresh">Refresh</button>
+      <select id="export" aria-label="Export artifact">
+        <option value="">Export ↓</option>
+        <option value="pdf">PDF document</option>
+        <option value="html">Offline HTML</option>
+        <option value="csv">CSV data</option>
+      </select>
+      <button id="full" aria-label="Maximize or restore">⛶</button
+      ><button id="close" aria-label="Close">×</button>
+    </header>
+    <main>
+      <article id="paper"></article>
+      <pre hidden id="source"></pre>
+    </main>
+    <footer>
+      <form id="revise">
+        <span>✦</span
+        ><input
+          aria-label="Edit artifact"
+          placeholder="Ask Jarvis to change this artifact…"
+          maxlength="4000"
+          autocomplete="off"
+        /><button id="send">↑</button>
+      </form>
+      <span id="feedback" role="status"></span>
+    </footer>
+  </body>
+</html>

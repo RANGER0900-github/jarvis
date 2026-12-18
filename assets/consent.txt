@@ -4,9 +4,9 @@ Setup installs the Jarvis desktop app, a private Electron runtime and offline US
 
 On first launch you can choose microphone access, browser automation, desktop control, and whether Jarvis starts at sign-in. Leave any permission off to decline. You can change these choices in Settings.
 
-Voice recognition happens on this PC. Nearby voices and media can trigger commands. Turn listening off in the system tray when you need privacy. Typing, clicks, screenshots and sharing screen or page content with a model require confirmation.
+Voice recognition happens on this PC. Nearby voices and media can trigger commands. Turn listening off in the system tray when you need privacy. Ask first reviews sensitive actions. Full access skips Jarvis approvals for supported actions, including voice commands, sending data to configured services, and changing files. It persists until you change it.
 
-Optional Gemini voice sends eligible spoken replies to Google. Auto mode can send questions to connected providers. Saved notes, project files and memories are local and remain after uninstall.
+Optional Gemini voice sends eligible spoken replies to Google. Auto mode can send questions to connected providers. Saved notes, project files, conversation summaries, artifacts and memories are local and remain after uninstall.
 
 Browser requests use a separate Edge or Chrome profile. Websites receive your searches. Optional AI services and agents process prompts according to their own settings. Local notes, reminders and browser data can remain after uninstall.
 

@@ -1,3 +1,5 @@
+For version 4.0, see [Studio verification](studio.md#verification). The following is the historical 3.0 baseline.
+
 # Verification for Jarvis 3.0.0
 
 Jarvis targets 64-bit Windows 10 22H2 and Windows 11. The extended test report below covers a Linux cross-build. The [Windows workflow](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml) builds the release downloads separately on a GitHub-hosted Windows runner. It checks the models and installer payload, runs the standard suite and tests silent installation and removal, including whether an unrelated file survives uninstall. Check the run for the release commit. The runner does not cover interactive setup on Windows 10 and 11.

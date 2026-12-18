@@ -520,6 +520,14 @@ async function controlVideo(p, a, signal) {
         return { text: 'I could not change player sound.' };
       return { verified: true, text: a.op === 'mute' ? 'Video muted.' : 'Video unmuted.' };
     case 'volume':
+      if (a.delta)
+        a = {
+          ...a,
+          percent: Math.max(
+            0,
+            Math.min(100, Math.round((await video.evaluate((v) => v.volume)) * 100) + a.delta),
+          ),
+        };
       const applied = await video.evaluate((v, volume) => {
         v.volume = volume;
         v.muted = !volume;
@@ -719,6 +727,39 @@ class Browser {
     clearTimeout(this.sleepTimer);
     this.sleepTimer = null;
   }
+  async searchPublic(query, signal) {
+    // Keep searches out of the user's signed-in tabs and profile.
+    const { chromium } = require('playwright-core');
+    const browser = await chromium
+      .launch(this.executablePath ? { executablePath: this.executablePath } : { channel: 'msedge' })
+      .catch(() => chromium.launch({ channel: 'chrome' }));
+    const close = () => browser.close().catch(() => {});
+    signal.addEventListener('abort', close, { once: true });
+    try {
+      signal.throwIfAborted();
+      const p = await browser.newPage({ serviceWorkers: 'block' });
+      await p.route('**/*', (r) =>
+        /^https:\/\/(www\.)?google\.com\//i.test(r.request().url()) ? r.continue() : r.abort(),
+      );
+      await p.goto('https://www.google.com/search?q=' + encodeURIComponent(query), {
+        waitUntil: 'domcontentloaded',
+        timeout: 12000,
+      });
+      return require('./research').links(await p.content(), p.url());
+    } finally {
+      signal.removeEventListener('abort', close);
+      await close();
+    }
+  }
+  videoTarget() {
+    const page = this.playing,
+      id = trackId(page);
+    if (id && this.results?.id === id && this.results.page === page) return { page, id };
+  }
+  async visibleUrl() {
+    const page = await this.currentTab(this.context?.pages() || []);
+    return page?.url();
+  }
   schedulePause(target, ms) {
     if (!Number.isInteger(ms) || ms < 1000 || ms > 86400000) throw Error('Invalid music sleep timer.');
     clearTimeout(this.sleepTimer);
@@ -805,7 +846,7 @@ class Browser {
     return prepared;
   }
 
-  async run(a, signal) {
+  async run(a, signal, stage) {
     signal?.throwIfAborted();
     if (a.op === 'follow') {
       const target = this.follows.get(a);
@@ -888,6 +929,7 @@ class Browser {
         else if (!current || current.url() !== 'about:blank') current = await context.newPage();
         await current.bringToFront();
         signal?.throwIfAborted();
+        stage?.(play ? 'Searching YouTube' : a.kind === 'search' ? 'Searching the web' : 'Loading page');
         const response = await current.goto(url, { waitUntil: 'domcontentloaded' });
         signal?.throwIfAborted();
         if (response && !response.ok())
@@ -896,6 +938,7 @@ class Browser {
             detail: 'HTTP ' + response.status(),
           };
         const remember = (choices) => {
+          if (play && choices.length) stage?.('Checking playback');
           this.results = { choices, page: current, url: current.url(), until: Date.now() + 5 * 60000 };
         };
         if (a.engine === 'youtube') {

@@ -74,6 +74,24 @@ const defaults = {
   provider: 'offline',
   profiles: {},
 };
+const { Library, access, enabled } = require('./library');
+const { Studio } = require('./studio');
+const { contextual } = require('./flows');
+Object.assign(defaults, {
+  access: 'ask',
+  projectTools: true,
+  cloud: true,
+  research: true,
+  media: true,
+  agentTools: true,
+  summaries: true,
+  updates: true,
+  imageModel: 'auto',
+  videoModel: 'auto',
+  researchMode: 'quick',
+  tavilyEnabled: false,
+});
+let library, studio, progressTimer, aside;
 let settings = { ...defaults, profiles: {} };
 let main, overlay, audio, tray, utility, browser, desktop, models;
 let exiting = false,
@@ -135,6 +153,7 @@ function serveResources() {
     woff2: 'font/woff2',
     png: 'image/png',
     svg: 'image/svg+xml',
+    mjs: 'text/javascript; charset=utf-8',
     gz: 'application/octet-stream',
   };
   protocol.handle('jarvis', async (req) => {
@@ -144,16 +163,28 @@ function serveResources() {
     if (
       url.host !== 'app' ||
       !mime ||
-      !(/^(ui|assets)\/[a-z0-9][\w.-]*$/i.test(name) || name === 'node_modules/vosk-browser/dist/vosk.js')
+      !(
+        /^(ui|assets)\/[a-z0-9][\w.-]*$/i.test(name) ||
+        [
+          'node_modules/vosk-browser/dist/vosk.js',
+          'node_modules/echarts/dist/echarts.min.js',
+          'node_modules/pdfjs-dist/build/pdf.min.mjs',
+          'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
+        ].includes(name)
+      )
     )
       return new Response(null, { status: 404 });
     // Only the audio worker needs Emscripten's dynamic binding code.
     const audioDoc = name === 'ui/audio.html';
+    const art = name === 'ui/artifact.html';
+    const decoder = name === 'ui/decoder.html';
     const csp =
       "default-src 'none'; script-src 'self' " +
       (audioDoc ? "'unsafe-eval'" : '') +
-      "; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'" +
-      (audioDoc ? ' data:' : '') +
+      "; style-src 'self'" +
+      (art ? " 'unsafe-inline'" : '') +
+      "; img-src 'self' data:; font-src 'self'; media-src blob:; connect-src 'self'" +
+      (audioDoc || decoder ? ' data: blob:' : '') +
       "; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     try {
       return new Response(await fs.promises.readFile(file(name)), {
@@ -247,7 +278,8 @@ function panelView() {
   return { phase: view.phase, title: view.title, motion: view.motion };
 }
 function sync() {
-  const { profiles, ...prefs } = settings;
+  const { profiles, tavilyKey, beforeFull, ...prefs } = settings;
+  prefs.hasTavily = !!tavilyKey;
   send(main, 'sync', {
     prefs,
     connections: describe(profiles, models?.routing),
@@ -300,6 +332,12 @@ function updatePrefs(input) {
   if (typeof input.effect === 'number') next.effect = Math.min(1, Math.max(0, input.effect));
   for (const key of ['cloudVoice', 'auto', 'useMemory', 'conversation', 'interrupt', 'quietMedia', 'concise'])
     if (typeof input[key] === 'boolean') next[key] = input[key];
+  if (['quick', 'deep'].includes(input.researchMode)) next.researchMode = input.researchMode;
+  for (const key of ['imageModel', 'videoModel'])
+    if (['auto', 'omni', 'super', 'gemini', 'selected'].includes(input[key])) next[key] = input[key];
+  for (const key of ['summaries', 'updates', 'tavilyEnabled'])
+    if (typeof input[key] === 'boolean') next[key] = input[key];
+  if (next.access === 'full' && (!next.browser || !next.desktop)) next.access = 'custom';
   if (['balanced', 'fast', 'power', 'local'].includes(input.routingMode))
     next.routingMode = input.routingMode;
   if ((next.auto || next.cloudVoice) && !hasGemini(settings.profiles))
@@ -360,6 +398,11 @@ function menu() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Jarvis', click: () => openPanel('home') },
+      { label: 'Stop task', enabled: !!current || !!speechId, click: cancel },
+      {
+        label: settings.access === 'full' ? 'Turn off Full access' : 'Permissions',
+        click: () => (settings.access === 'full' ? setAccess({ mode: 'ask' }) : panel('permissions')),
+      },
       { label: 'Listen now', enabled: microphone === 'ready', click: arm },
       {
         label: 'Wake on “Jarvis”',
@@ -392,6 +435,7 @@ function render(next) {
   view = { ...next, motion: settings.motion };
   send(main, 'view', panelView());
   send(overlay, 'view', view);
+  send(studio?.win, 'view', panelView());
   if (view.phase !== 'idle')
     showOverlay(
       view.large
@@ -414,7 +458,68 @@ function idle() {
   clearTimeout(nextAlert);
   if (pending.length && !locked && !exiting) nextAlert = setTimeout(drain, 500);
 }
+function panel(tab) {
+  openPanel('home');
+  send(main, 'studioPanel', tab);
+}
+function setAccess(input) {
+  cancel();
+  access(settings, input);
+  if (!settings.browser) browser.clearContext();
+  if (!settings.projectTools) {
+    studio?.close();
+    library?.reset();
+  }
+  if (!settings.media && library) library.attachment = null;
+  if (!settings.cloud || !settings.agentTools) models.thread = null;
+  save();
+  sync();
+}
+function stopAside() {
+  if (!aside) return;
+  aside = null;
+  speaker.stop();
+  send(audio, 'stopSpeech');
+}
+function endProgress() {
+  clearTimeout(progressTimer);
+  stopAside();
+}
+function scheduleProgress(task, item) {
+  let n = 0;
+  const tick = () => {
+    if (current !== task || task.signal.aborted) return;
+    if (
+      view.phase === 'working' &&
+      settings.updates &&
+      settings.speaks &&
+      !locked &&
+      !(settings.quietMedia && item.action?.kind === 'youtube')
+    ) {
+      const hi = settings.language === 'hinglish';
+      let line = hi
+        ? 'Kaam jaari hai. Main aapko update deta rahunga.'
+        : view.title + '. I’m still working on it.';
+      if (item.op === 'sip' && n % 2 === 0)
+        line = hi
+          ? 'SIP ka return market par depend karta hai.'
+          : 'A SIP invests regularly. Its return depends on the market.';
+      else if (n % 2)
+        line = hi
+          ? 'Main abhi bhi kaam kar raha hoon.'
+          : 'Still working. You can stop this task at any time.';
+      n++;
+      stopAside();
+      aside = randomUUID();
+      render({ ...view, aside: line });
+      localSpeak([line], aside);
+    }
+    progressTimer = setTimeout(tick, 25000);
+  };
+  progressTimer = setTimeout(tick, 8000);
+}
 function cancel() {
+  endProgress();
   followPending = false;
   if (cloudStatus.startsWith('Preparing ')) {
     cloudStatus = '';
@@ -425,6 +530,7 @@ function cancel() {
   cloudRequest = null;
   speechId = null;
   speaker.stop();
+  logTask(current, 'cancelled');
   current?.abort();
   current = null;
   approval?.resolve(false);
@@ -455,6 +561,9 @@ async function capture() {
   return 'data:image/jpeg;base64,' + selected.thumbnail.toJPEG(85).toString('base64');
 }
 function confirmAction(message, preview, image) {
+  if (locked || !current || current.signal.aborted) return Promise.resolve(false);
+  if (settings.access === 'full') return Promise.resolve(true);
+  stopAside();
   return new Promise((resolve) => {
     const id = randomUUID();
     const large =
@@ -528,6 +637,7 @@ function localSpeak(sentences, token) {
 async function speakReply(sentences, token, allowCloud, script, tone) {
   if (
     (settings.auto && settings.routingMode === 'local') ||
+    settings.cloud === false ||
     !settings.cloudVoice ||
     !allowCloud ||
     !audioReady
@@ -602,7 +712,7 @@ function present({
     finish();
   }
 }
-async function submit(raw, voice = false, follow = false) {
+async function submit(raw, voice = false, follow = false, editing = false) {
   if (exiting || locked || !settings.setup) return;
   if (current) {
     if (voice) send(audio, 'suspend', { interrupt: settings.interrupt });
@@ -629,20 +739,48 @@ async function submit(raw, voice = false, follow = false) {
   send(audio, 'suspend', { interrupt: settings.interrupt && voice });
   let title = 'Jarvis';
   try {
-    const item = plan(query, settings.provider, settings.language);
+    let item = contextual(plan(query, settings.provider, settings.language), query, { library, browser });
+    if (editing && item.scope === 'model' && library?.active)
+      item = { scope: 'studio', op: 'edit', title: 'Revising your artifact', query };
+    task.scope = item.scope;
+    task.op = item.op || item.action?.op || item.action?.kind || item.scope;
     if (item.scope === 'end') {
       cancel();
       return;
     }
     title = item.title;
-    if (item.scope === 'browser' || item.scope === 'sequence' || item.scope === 'routine')
+    if (
+      item.scope === 'studio' ||
+      item.scope === 'browser' ||
+      item.scope === 'sequence' ||
+      item.scope === 'routine'
+    )
       shouldOverlay = true;
-    render({ phase: 'working', query, title });
+    const stage = (label, done, total) => {
+      if (current !== task || signal.aborted || locked || approval) return;
+      render({
+        phase: 'working',
+        query,
+        title: label,
+        progress: total ? { i: Math.max(0, done - 1), total, label, done: [], count: done } : undefined,
+      });
+    };
+    stage(
+      item.scope === 'browser' ? (item.action?.query || item.action?.url ? 'Opening browser' : title) : title,
+    );
+    scheduleProgress(task, item);
     if (follow && item.scope !== 'routine' && !require('./tasks').handsFree(item)) {
       if (!(await confirmAction('Continue with this follow-up?', query))) throw Error('Cancelled.');
       signal.throwIfAborted();
     }
     const result = await execute(item, {
+      library,
+      stage,
+      panel,
+      tavily: settings.tavilyKey ? () => vault.open(settings.tavilyKey) : null,
+      show: (a) => studio.show(a, signal),
+      exportArtifact: (a, fmt) => studio.exportArtifact(a, fmt, signal),
+      decode: (...args) => studio.decode(...args),
       progress(progress) {
         if (!signal.aborted) render({ phase: 'working', query, title: progress.label, progress });
       },
@@ -682,6 +820,25 @@ async function submit(raw, voice = false, follow = false) {
       },
     });
     if (signal.aborted) return;
+    endProgress();
+    if (library) {
+      if (item.scope === 'reset') studio.close();
+      if (item.scope === 'browser' || item.scope === 'sequence') library.focus = 'browser';
+      if (
+        item.scope === 'model' &&
+        !result.private &&
+        !item.review &&
+        !result.failed &&
+        !require('./tasks').hasSecret(result.text) &&
+        settings.projectTools &&
+        /^\s*1[.)] .+\n(?:.*\n)*?\s*2[.)] /m.test(result.text)
+      ) {
+        const a = library.save({ kind: 'guide', title: query.slice(0, 75), body: result.text });
+        await studio.show(a, signal);
+      }
+      logTask(task, result.failed ? 'failed' : 'completed');
+    }
+    signal.throwIfAborted();
     current = null;
     clearTimeout(ticker);
     // Keep local screen reads, files, notes, reminders and screen-derived answers on the PC for speech.
@@ -713,9 +870,19 @@ async function submit(raw, voice = false, follow = false) {
     });
   } catch (e) {
     if (signal.aborted) return;
+    endProgress();
+    logTask(task, 'failed');
     current = null;
     clearTimeout(ticker);
     present({ title, query, text: e.message || 'I could not complete that request.', failed: true });
+  }
+}
+function logTask(task, outcome) {
+  if (!task?.scope || !library) return;
+  try {
+    library.log({ scope: task.scope, action: task.op, outcome, access: settings.access });
+  } catch {
+    badge = 'Local activity log unavailable.';
   }
 }
 function drain() {
@@ -734,6 +901,8 @@ function selectProject(name, create) {
   if (!workspace) throw new Error('Workspace unavailable.');
   const project = workspace.select(name, create);
   if (project !== settings.project) {
+    studio?.close();
+    library?.reset();
     settings.project = project;
     history = [];
     browser.clearContext();
@@ -742,6 +911,15 @@ function selectProject(name, create) {
   }
 }
 async function handle(win, name, arg) {
+  if (studio?.decoders.has(win)) {
+    if (name === 'decoded') studio.decoders.get(win)(arg);
+    return;
+  }
+  if (win === studio?.win?.webContents) {
+    if (name === 'cancel') return cancel();
+    if (name === 'artifact' && !locked) return studio.control(arg, true);
+    return;
+  }
   if (win === audio.webContents) {
     switch (name) {
       case 'loaded':
@@ -787,6 +965,11 @@ async function handle(win, name, arg) {
         if (speechId && arg.token === speechId) render({ ...view, caption: arg.text });
         return;
       case 'finished':
+        if (aside && arg.token === aside) {
+          aside = null;
+          if (view.aside) render({ ...view, aside: '' });
+          return;
+        }
         if (speechId && arg.token === speechId) {
           if (arg.error && arg.cloud) {
             cloudStatus = 'Playback failed. Using Windows speech.';
@@ -828,6 +1011,20 @@ async function handle(win, name, arg) {
     case 'quit':
       app.quit();
       return;
+    case 'permissions':
+      if (!locked && settings.setup) setAccess(arg);
+      return;
+    case 'tavily':
+      if (locked || !settings.setup) throw Error('Unlock Jarvis first.');
+      if (arg && !/^[!-~]{5,1024}$/.test(arg)) throw Error('Check your Tavily key.');
+      settings.tavilyKey = arg ? vault.seal(arg) : '';
+      settings.tavilyEnabled = !!arg;
+      save();
+      sync();
+      return;
+    case 'studio':
+      if (locked || !settings.setup || !studio) throw Error('Studio unavailable.');
+      return studio.control(arg);
     case 'prefs':
       return updatePrefs(arg);
     case 'privacy':
@@ -866,6 +1063,7 @@ async function handle(win, name, arg) {
       });
       return;
     case 'workspace': {
+      enabled(settings, 'projectTools');
       if (!workspace || !settings.setup || locked) throw new Error('Workspace unavailable.');
       if (current && !['snapshot', 'read'].includes(arg.op)) throw new Error('Finish your request first.');
       if (arg.op === 'select') selectProject(arg.name, arg.create === true);
@@ -919,8 +1117,10 @@ async function handle(win, name, arg) {
       sync();
       return detected;
     case 'threads':
+      enabled(settings, 'agentTools');
       return models.threads(arg);
     case 'list':
+      if (!require('./providers').localProfile(arg)) enabled(settings, 'cloud');
       gate(settings.profiles, arg);
       return models.list(arg);
     case 'configure':
@@ -931,6 +1131,7 @@ async function handle(win, name, arg) {
       if (name === 'configure') {
         gate(settings.profiles, arg);
         if (arg.id === 'nvidia') {
+          enabled(settings, 'cloud');
           const choices = await models.list(arg);
           if (current) throw new Error('Finish your request first.');
           gate(settings.profiles, arg);
@@ -979,6 +1180,19 @@ function init() {
   browser = new Browser({ profileDir: path.join(dataDir, 'Browser') });
   desktop = new Desktop();
   models = new Models({ settings, vault, save, dataDir, agents });
+  if (workspace) {
+    library = models.library = new Library(workspace);
+    studio = new Studio({
+      lib: library,
+      models,
+      browser,
+      windowFor,
+      settings,
+      submit,
+      panel,
+      busy: () => !!current,
+    });
+  }
   agents
     .detectAgents()
     .then((v) => {
@@ -1039,6 +1253,8 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    studio?.close();
+    library?.reset();
     browser.clearContext();
     models.thread = null;
     cancel();
@@ -1058,6 +1274,7 @@ app.on('before-quit', (e) => {
   if (exiting || !browser) return;
   e.preventDefault();
   exiting = true;
+  studio?.close();
   globalShortcut.unregisterAll();
   tray?.destroy();
   tray = null;

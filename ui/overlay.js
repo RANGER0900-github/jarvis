@@ -21,12 +21,13 @@ function render(view) {
         return span;
       }),
     );
-    $('step').textContent =
-      'Step ' +
-      (progress.i + 1) +
-      ' of ' +
-      progress.total +
-      (progress.i ? '  ·  ✓ ' + progress.done.at(-1) : '  ·  ' + progress.label);
+    $('step').textContent = progress.count
+      ? progress.count + ' of ' + progress.total + ' sources checked'
+      : 'Step ' +
+        (progress.i + 1) +
+        ' of ' +
+        progress.total +
+        (progress.i ? '  ·  ✓ ' + progress.done.at(-1) : '  ·  ' + progress.label);
   }
   orb.update(phase, motion, phase !== 'idle');
   approval = id;
@@ -37,11 +38,19 @@ function render(view) {
   else $('shot').removeAttribute('src');
   $('more').hidden = !['done', 'speaking', 'error'].includes(phase);
   document.querySelector('.pulse').hidden = !['listening', 'working', 'speaking'].includes(phase);
+  if (phase === 'working' && motion && $('stage').textContent !== title + '…')
+    $('stage').animate(
+      [
+        { opacity: 0, transform: 'translateY(4px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+      ],
+      { duration: 210 },
+    );
   $('stage').textContent =
     {
       listening: view.follow ? 'Follow-up · Listening' : 'Listening',
       approval: 'Review request',
-      working: title,
+      working: title + '…',
       done: title,
       error: 'Check request',
       speaking: title,
@@ -52,7 +61,7 @@ function render(view) {
     : phase === 'listening'
       ? query || (view.follow ? 'Anything else?' : 'Go ahead…')
       : phase === 'working'
-        ? query
+        ? view.aside || query
         : caption || text || '';
   $('excerpt').textContent = preview || '';
   $('excerpt').scrollTop = 0;

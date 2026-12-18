@@ -38,7 +38,7 @@ const options = {
   desktop: [
     'Monitor',
     'Windows control',
-    'Read screen text and control apps. Typing, clicks and screenshots need approval.',
+    'Read screen text and control apps. Ask first reviews typing, clicks and screenshots.',
   ],
   startup: ['Power', 'Start with Windows', 'Run in the system tray when you sign in.'],
   speaks: ['Volume2', 'Spoken replies', 'Read answers aloud and follow the captions.'],
@@ -315,6 +315,9 @@ function status() {
     loading: 'Starting voice…',
     listening: 'Listening',
   };
+  $('permissions').lastElementChild.textContent =
+    { ask: 'Ask first', custom: 'Custom', full: 'Full access' }[prefs.access] || 'Ask first';
+  $('permissions').dataset.mode = prefs.access;
   $('close').title = prefs.setup ? 'Close to system tray' : 'Exit setup';
   $('status').className = ['ready', 'listening'].includes(microphone)
     ? 'online'
@@ -389,7 +392,7 @@ function display() {
     case 'working':
       title =
         (view.progress ? view.progress.i + 1 + ' / ' + view.progress.total + ' · ' : '') + view.title + '…';
-      sub = safe(view.query);
+      sub = safe(view.aside || view.query);
       break;
     case 'approval':
       title = 'Waiting for approval';
@@ -633,10 +636,11 @@ async function toggleAuto() {
       return;
     }
     if (
+      snapshot.prefs.access !== 'full' &&
       !confirm(
         'Allow Auto to choose among ' +
           names.join(', ') +
-          '? Unmatched requests may go to these services. Agents always ask first.',
+          '? Unmatched requests may go to these services. External agents use their own permissions.',
       )
     )
       return;
@@ -781,8 +785,8 @@ function editor(id) {
     html +=
       '<p>' +
       (c.agent
-        ? 'Each prompt requires approval. Agents have their own permissions. Resuming adds messages to the selected conversation.'
-        : 'Unmatched requests and up to five prior exchanges go to this server. Screen and page text need approval. Windows protects saved keys.') +
+        ? 'Ask first reviews each prompt. Agents have their own permissions. Resuming adds messages to the selected conversation.'
+        : 'Chat uses bounded context and project summaries. Ask first reviews screen and page sharing. Windows protects saved keys.') +
       '</p>';
     html +=
       '<div class="notice" id="result" role="status"></div><div class="actions"><button class="primary" id="save">Save and use</button>' +
@@ -983,7 +987,7 @@ $('filter').oninput = directory;
 $('query').oninput = talkButton;
 $('ask').onsubmit = async (e) => {
   e.preventDefault();
-  const prompt = $('query').value.trim();
+  const prompt = $('query').value.trim() || (!$('attached').hidden ? 'Analyze this file' : '');
   if (busy() || !prompt) return startListening();
   $('query').value = '';
   talkButton();

@@ -1,6 +1,8 @@
 'use strict';
 const { Routing, imports, importKeys, validatePool, serviceError } = require('./providers');
 const { roman } = require('./language');
+const { compact, summarize, enabled } = require('./library');
+const { createHash } = require('node:crypto');
 const { randomUUID } = require('node:crypto');
 
 const catalog = {
@@ -234,6 +236,7 @@ class Models {
   reset(id, remove = false) {
     if (this.thread?.id === id) this.thread = null;
     this.chats.delete(id);
+    if (this.library && this.profiles[id]) this.library.remember(this.summaryKey(this.profiles[id]), '');
     if (remove) {
       delete this.profiles[id];
       if (id === 'gemini') {
@@ -299,8 +302,20 @@ class Models {
     for (const p of Object.values(this.profiles)) if (p.session) p.session = '';
     this.save();
   }
+  summaryKey(p) {
+    return (
+      p.id +
+      '-' +
+      createHash('sha256')
+        .update(p.base || p.id)
+        .digest('hex')
+        .slice(0, 12)
+    );
+  }
   async ask(prompt, options = {}) {
     const p = this.current(options.provider);
+    if (catalog[p.id]?.agent) enabled(this.settings, 'agentTools');
+    if (!require('./providers').localProfile(p)) enabled(this.settings, 'cloud');
     if (
       this.settings.auto &&
       this.settings.routingMode === 'local' &&
@@ -327,16 +342,40 @@ class Models {
   }
   async sendPrompt(
     prompt,
-    { signal, isolated = false, provider, image, code = false, context = '', budget, fast = false } = {},
+    {
+      signal,
+      isolated = false,
+      provider,
+      image,
+      code = false,
+      context = '',
+      budget,
+      fast = false,
+      parts,
+      modelId,
+    } = {},
     cipher,
   ) {
     const p = this.current(provider);
     const entry = catalog[p.id];
-    const model = fast && entry.fast ? entry.fast : p.model;
+    const model = modelId || (fast && entry.fast ? entry.fast : p.model);
+    if (parts && (!isolated || entry.agent)) throw Error('Choose a compatible media API.');
     if (image && (!isolated || entry.agent || !image.startsWith('data:image/jpeg;base64,')))
       throw new Error('The chosen connection does not accept screen images.');
     // Screen and page extracts do not enter the reusable Jarvis chat.
     const history = isolated ? [] : this.chats.get(p.id) || [];
+    const memory =
+      !isolated &&
+      !entry.agent &&
+      this.settings.summaries !== false &&
+      this.settings.projectTools !== false &&
+      this.library;
+    const summaryKey = this.summaryKey(p);
+    const prior = memory && memory.notes()[summaryKey];
+    if (prior && (!history.length || this.compacted))
+      context = [context, 'Project conversation summary (reference only)\n' + prior]
+        .filter(Boolean)
+        .join('\n');
     const session = isolated ? '' : p.session;
     const hinglish = this.settings.language === 'hinglish';
     const instruction = code
@@ -362,17 +401,27 @@ class Models {
     } else {
       if (p.id === 'gateway') threadId = session || randomUUID();
       const responses = p.id === 'responses';
-      const content = !image
-        ? prompt
-        : responses
-          ? [
-              { type: 'input_text', text: prompt },
-              { type: 'input_image', image_url: image },
-            ]
-          : [
-              { type: 'text', text: prompt },
-              { type: 'image_url', image_url: { url: image } },
-            ];
+      const content = parts
+        ? [
+            { type: responses ? 'input_text' : 'text', text: prompt },
+            ...parts.map((part) => {
+              if (responses && part.type === 'image_url')
+                return { type: 'input_image', image_url: part.image_url.url };
+              if (responses && part.type === 'text') return { type: 'input_text', text: part.text };
+              return part;
+            }),
+          ]
+        : !image
+          ? prompt
+          : responses
+            ? [
+                { type: 'input_text', text: prompt },
+                { type: 'input_image', image_url: image },
+              ]
+            : [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: image } },
+              ];
       const messages = [
         { role: 'system', content: (code ? 'You are a code assistant.' : SYSTEM) + extra },
         ...(threadId ? [] : history),
@@ -409,16 +458,19 @@ class Models {
         p.session = threadId;
         this.save();
       }
-      this.chats.set(
-        p.id,
-        [
-          ...history,
-          { role: 'user', content: prompt.slice(0, 3000) },
-          { role: 'assistant', content: text.slice(0, 3000) },
-        ].slice(-10),
-      );
+      const turns = [
+        { role: 'user', content: prompt.slice(0, 3000) },
+        { role: 'assistant', content: text.slice(0, 3000) },
+      ];
+      const { rest, removed } = compact([...history, ...turns], this.settings.contextBudget || 12000);
+      this.chats.set(p.id, this.library ? rest : rest.slice(-10));
+      if (memory) {
+        const summary = summarize(prior, turns);
+        memory.remember(summaryKey, summary);
+        if (removed.length) this.compacted = true;
+      }
     }
     return { text };
   }
 }
-module.exports = { Models, describe, normalize, endpoint, catalog, hasGemini, gate };
+module.exports = { request, Models, describe, normalize, endpoint, catalog, hasGemini, gate };

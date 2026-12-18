@@ -178,4 +178,4 @@ function reply(line, title) {
   if (/^Cancelled\./.test(t)) return 'Theek hai, cancel kar diya.';
   return t;
 }
-module.exports = { command, reply, roman };
+module.exports = { number, command, reply, roman };

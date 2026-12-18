@@ -71,6 +71,8 @@ function plan(input, provider = 'offline', language = 'english') {
     .replace(/^(?:hey\s+)?jarvis[,\s]+/i, '')
     .trim();
   if (hasSecret(input)) return hint('This looks like a credential. Use the masked field in Connections.');
+  const special = require('./flows').identify(input);
+  if (special) return special;
   const matchRoutine =
     input.match(/^(?:run|start) (?:my )?routine (.+)$/i) ||
     input.match(/^(.+) routine (?:chalao|shuru karo)$/i);
@@ -182,6 +184,12 @@ async function execute(item, ctx) {
     if (!(await ctx.confirm(message, preview, image))) throw new Error('Cancelled.');
     check();
   };
+  // Embedders without a Studio presenter can still answer comparative questions.
+  if (item.scope === 'studio' && !ctx.library && item.op === 'compare')
+    return askRouted(item.query, ctx, approve);
+  if (item.scope === 'studio') return require('./flows').run(item, ctx, approve);
+  if (item.scope === 'workspace' || item.scope === 'routine')
+    require('./library').enabled(settings, 'projectTools');
   if (item.scope === 'routine') {
     const saved = ctx.workspace?.routines().find((r) => r.name.toLowerCase() === item.name.toLowerCase());
     if (!saved) throw Error('Open Workspace → Routines to create this routine for the current project.');
@@ -250,6 +258,10 @@ async function execute(item, ctx) {
       ctx.mute();
       return { text: 'Microphone off. Turn it back on from the tray or Settings.' };
     case 'reset':
+      if (ctx.library) {
+        ctx.library.reset();
+        if (settings.auto) ctx.library.forget();
+      }
       if (settings.auto) models.switchProject();
       else models.reset(settings.provider);
       return { text: 'Ready for a new conversation.' };
@@ -281,7 +293,7 @@ async function execute(item, ctx) {
       break;
   }
   check();
-  const result = await ctx[item.scope].run(action, signal);
+  const result = await ctx[item.scope].run(action, signal, item.scope === 'browser' ? ctx.stage : undefined);
   if (!item.question) return result;
   check();
   const content = item.scope === 'browser' ? result.extract : result.detail;
