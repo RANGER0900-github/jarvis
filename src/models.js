@@ -249,6 +249,9 @@ class Models {
   }
   async list(input) {
     const p = normalize(input, this.profiles[input.id], this.vault);
+    return this.inventory(p);
+  }
+  async inventory(p) {
     if (catalog[p.id].cli) throw new Error('Choose an API connection.');
     if (this.routing.remaining(p)) throw new Error('Provider cooling down. Wait for the retry interval.');
     const responses = await Promise.allSettled(

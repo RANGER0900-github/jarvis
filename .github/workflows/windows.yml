@@ -32,6 +32,10 @@ jobs:
         run: npm run model
       - name: Run the standard test suite
         run: npm test
+      - name: Test setup, Windows key storage, sample playback and compact panel
+        env:
+          JARVIS_ELECTRON_TEST: "1"
+        run: node --test test/setup-electron.test.js
       - name: Build the Windows x64 installer
         env:
           ELECTRON_BUILDER_COMPRESSION_LEVEL: 2

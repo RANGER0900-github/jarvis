@@ -42,11 +42,21 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
         await app?.close();
         fs.rmSync(profile, { recursive: true, force: true });
       });
+      // An existing user who disconnected cloud services after onboarding.
+      fs.writeFileSync(
+        path.join(profile, 'preferences.json'),
+        JSON.stringify({
+          setup: true,
+          setupVersion: 41,
+          profiles: {},
+          provider: 'offline',
+          speaks: false,
+          mic: false,
+          browser: false,
+          desktop: false,
+        }),
+      );
       await start();
-      await main.evaluate(async () => {
-        await call('prefs', { setup: true, speaks: false, mic: false, browser: false, desktop: false });
-        go('home');
-      });
       await main.click('#permissions');
       await main.click('[data-op=access][data-value=full]');
       await main.waitForFunction(

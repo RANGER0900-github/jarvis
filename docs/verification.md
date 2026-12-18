@@ -1,3 +1,9 @@
+# Jarvis 4.1 verification
+
+The [Windows workflow](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml) includes a separate Electron test for interrupted setup, Windows key storage, voice samples, small windows and the compact panel. The test uses a temporary profile, synthetic keys, simulated model responses and a simulated screen lock. Its startup registration call is stubbed. It checks audio decoding and playback events. Physical speakers, microphones, multi-monitor scaling and Windows 10/11 sign-in behavior still require hardware checks.
+
+The new setup unit tests cover model selection, missing credentials, mismatched provider keys, discovery failure, interrupted writes, duplicate submissions, migration, draft recovery, reset and separate voice preferences. The live model lists for Gemini and NVIDIA returned their default model IDs. Gemini TTS generated the eleven setup samples before returning a quota error. Previews use the packaged clips. Live spoken replies still depend on account access and quota.
+
 For version 4.0, see [Studio verification](studio.md#verification). The following is the historical 3.0 baseline.
 
 # Verification for Jarvis 3.0.0

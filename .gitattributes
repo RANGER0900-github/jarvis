@@ -8,3 +8,4 @@
 *.mp4 binary
 assets/consent.txt -text whitespace=cr-at-eol
 assets/licenses/Apache-2.0.txt -text
+*.ogg binary

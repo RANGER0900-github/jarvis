@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jarvis</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">
-<script defer src="orb.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script><script defer src="hub.js"></script><link rel="stylesheet" href="hub.css">
+<script defer src="orb.js"></script><link rel="stylesheet" href="setup.css"><script defer src="setup.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script><script defer src="hub.js"></script><link rel="stylesheet" href="hub.css">
 </head>
 <body>
 <header>
@@ -19,20 +19,24 @@
   <div class="window"><button id="min" title="Minimize"><i data-i="Minus"></i></button><button id="close" title="Close to system tray"><i data-i="X"></i></button></div>
 </header>
 <main>
-  <section id="setup" hidden>
+  <section id="setup" class="scroll" hidden>
     <div class="welcome">
-      <canvas id="intro"></canvas>
-      <h1>Meet Jarvis</h1>
-      <p>Your voice assistant for Windows.</p>
-      <p class="muted">Both speech models are ready. Choose a language and review your permissions.</p>
-      <select id="introLang" aria-label="Spoken language"><option value="english">English · US</option><option value="hinglish">Hinglish · Roman captions</option></select>
+      <canvas id="intro" aria-hidden="true"></canvas>
+      <h1 id="greeting">Meet Jarvis</h1>
+      <ol id="setupSteps"></ol>
     </div>
-    <div class="onboarding">
-      <h2>Make it yours</h2>
-      <div id="choices"></div>
-      <button class="primary" id="begin">Allow selected and start <i data-i="ArrowRight"></i></button>
-      <small>Closing the window keeps Jarvis in the system tray.</small>
-    </div>
+    <form class="onboarding" autocomplete="off" id="setupForm">
+      <div class="row"><span id="stepNumber"></span><button type="button" class="link" id="restartSetup" hidden>Start over</button></div>
+      <h2 id="stepTitle" tabindex="-1"></h2>
+      <p id="stepIntro"></p>
+      <div id="setupBody"><fieldset id="setupFields"></fieldset></div>
+      <div role="status" aria-live="polite" id="setupStatus"></div>
+      <div class="setupActions">
+        <button type="button" class="secondary" id="goBack">Back</button>
+        <button type="submit" class="primary" id="advance">Continue</button>
+      </div>
+      <small id="setupFoot"></small>
+    </form>
   </section>
   <section id="home" hidden>
     <div class="controls">
@@ -137,7 +141,7 @@
       <div class="row"><h2>Settings</h2><button id="quit" class="secondary"><i data-i="Power"></i>Quit Jarvis</button></div>
       <p id="kbd"></p>
       <div id="preferences"></div>
-      <p class="fine">Jarvis 4.0.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+      <p class="fine">Jarvis 4.1.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
     </div>
   </section>
 </main>

@@ -66,7 +66,8 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
         // Stub key protection and the two fixed public destinations in the
         // isolated test process. Nothing leaves the machine.
         await instance.evaluate(
-          ({ safeStorage }, sample) => {
+          ({ app, safeStorage }, sample) => {
+            app.setLoginItemSettings = () => {};
             if (process.platform !== 'win32') {
               safeStorage.isEncryptionAvailable = () => true;
               safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
@@ -78,6 +79,11 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
             globalThis.fetch = async (url, init) => {
               const endpoint = new URL(url);
               if (endpoint.hostname === '127.0.0.1') return original(url, init);
+              if (
+                endpoint.hostname === 'generativelanguage.googleapis.com' &&
+                endpoint.pathname.endsWith('/models')
+              )
+                return Response.json({ data: [{ id: 'gemini-3.1-flash-lite' }] });
               if (endpoint.host === 'integrate.api.nvidia.com' && endpoint.pathname === '/v1/models')
                 return Response.json({
                   data: [{ id: 'nvidia/nemotron-3-ultra-550b-a55b' }, { id: 'nvidia/test' }],
@@ -141,7 +147,16 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
         };
         speechSynthesis.speak = (u) => setTimeout(() => u.onend?.(), 350);
       });
-      await panel.click('#begin');
+      await panel.fill('#setupKey', 'synthetic-gemini-key');
+      await panel.click('#advance');
+      await panel.waitForSelector('#setupProvider');
+      await panel.fill('#setupKey', 'synthetic-nvidia-key');
+      await panel.click('#advance');
+      await panel.waitForSelector('#englishSpeaker');
+      await panel.uncheck('#setup [data-setting=cloudVoice]');
+      await panel.click('#advance');
+      await panel.waitForSelector('#choices');
+      await panel.click('#advance');
       await panel.waitForFunction(() => snapshot.microphone === 'ready', null, { timeout: 30000 });
       await panel
         .waitForFunction(() => snapshot.history[0]?.title === 'Time', null, { timeout: 28000 })
@@ -179,6 +194,8 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await panel.waitForFunction(() => view.text === 'Cancelled.');
       assert.equal(await panel.evaluate(() => snapshot.tasks.length), 1);
       await panel.click('[data-page=connect]');
+      await panel.evaluate(() => call('forget', 'gemini'));
+      await panel.waitForFunction(() => !snapshot.geminiReady);
       await panel.click('[data-profile=custom]');
       await panel.waitForSelector('#editor [data-profile=gemini]');
       assert.equal(await panel.locator('#base').count(), 0);

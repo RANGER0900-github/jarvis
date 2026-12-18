@@ -1,0 +1,268 @@
+#setup {
+  grid-template-columns: minmax(215px, 0.9fr) minmax(375px, 1.22fr);
+  gap: 5%;
+  padding: 16px 7%;
+  align-items: safe center;
+  background:
+    radial-gradient(ellipse 43% 57% at 25% 33%, #45409835, transparent),
+    radial-gradient(ellipse 41% 52% at 85% 92%, #33216024, transparent);
+}
+#setup .welcome {
+  padding: 0;
+}
+#setup #intro {
+  height: clamp(165px, 31vh, 280px);
+  max-width: 100%;
+}
+#setup h1 {
+  font-size: clamp(28px, 3.7vw, 40px);
+  font-weight: 590;
+  letter-spacing: -1.7px;
+}
+#setupSteps {
+  padding: 0;
+  list-style: none;
+  margin: 25px auto 0;
+  display: grid;
+  gap: 13px;
+}
+#setupSteps li {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  color: #9b9db4;
+  font-size: 13px;
+  font-weight: 490;
+}
+#setupSteps b {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 560;
+  border: 1px solid #ffffff1c;
+}
+#setupSteps .passed b {
+  background: #3ad9c31a;
+  color: #7be4d5;
+  border-color: transparent;
+}
+#setupSteps li[aria-current] {
+  color: #e3e2ff;
+}
+#setupSteps li[aria-current] b {
+  background: #8873fb;
+  color: white;
+  box-shadow: 0 0 19px #846efd57;
+  border-color: #c7bdff55;
+}
+#setupForm {
+  width: 100%;
+  max-width: 510px;
+  margin: auto;
+  padding: clamp(21px, 2.6vw, 30px);
+  background: linear-gradient(125deg, #1a1c29, #14151e 64%);
+  border: 1px solid #ffffff17;
+  box-shadow: 0 18px 50px #0002;
+}
+#stepNumber {
+  font-size: 11px;
+  color: #b4aeff;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  font-weight: 630;
+}
+#stepTitle {
+  margin: 15px 0 8px;
+  outline: none;
+}
+#stepIntro {
+  line-height: 1.55;
+}
+#setupFields {
+  padding: 0;
+  border: 0;
+  margin: 7px 0 0;
+  min-width: 0;
+}
+#setupForm .field-label.row,
+.setupLinks {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#setupForm .field-label span {
+  color: #a8aaba;
+  font-size: 11px;
+  font-weight: 450;
+}
+#setupForm .field-label {
+  margin: 15px 0 7px;
+}
+#setupForm .field,
+#setupForm select {
+  height: 43px;
+  margin: 0;
+  max-width: 100%;
+}
+#setupForm .field:focus,
+#setupForm select:focus {
+  box-shadow: 0 0 0 3px #887aff1f;
+}
+#setupForm .link {
+  color: #bbb5ff;
+  gap: 6px;
+}
+#setupForm .link:hover {
+  text-decoration: underline;
+}
+#setupForm .link svg {
+  width: 14px;
+  height: 14px;
+}
+.setupLinks {
+  margin: 11px 0 0;
+}
+.setupNote {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #b1b4cb;
+  background: #848aff0c;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 23px 0 6px;
+}
+.setupNote svg {
+  color: #a5afef;
+}
+#setupStatus {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #8ae6cf;
+  overflow-wrap: anywhere;
+}
+#setupStatus:not(:empty) {
+  margin-top: 14px;
+}
+#setupStatus.problem {
+  color: #ffb89c;
+}
+.setupActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 17px;
+}
+.setupActions button {
+  height: 44px;
+}
+#advance {
+  flex: 1;
+}
+#advance svg {
+  width: 16px;
+}
+#setupFields .option {
+  padding: 13px 0;
+}
+#setupFields .option span {
+  font-size: 13px;
+}
+#setupFields .option small {
+  font-size: 11.8px;
+  line-height: 1.4;
+}
+#setupFields small {
+  display: block;
+  margin-top: 5px;
+}
+#setupFields #choices {
+  margin: 0;
+}
+#setupFields #introLang {
+  margin-bottom: 4px;
+}
+.sampleRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.sampleRow button {
+  width: 48px;
+  height: 43px;
+  color: #c0bbff;
+}
+.sampleRow button[aria-pressed='true'] {
+  background: #826af53b;
+  color: white;
+}
+@media (max-width: 900px) {
+  #setup {
+    padding: 17px 3%;
+    gap: 3%;
+    grid-template-columns: minmax(210px, 0.78fr) minmax(375px, 1.25fr);
+  }
+}
+@media (max-height: 690px) {
+  #setup {
+    padding-block: 14px;
+  }
+  #setup #intro {
+    height: 26vh;
+  }
+  #setupForm {
+    padding: 18px 22px;
+  }
+  #stepTitle {
+    margin-top: 8px;
+  }
+  #setupFields .option {
+    padding: 8px 0;
+  }
+  #setupForm .field-label {
+    margin-top: 9px;
+  }
+  #setupForm select,
+  #setupForm .field,
+  .sampleRow button {
+    height: 37px;
+  }
+  .setupActions {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 670px) {
+  #setup {
+    display: block;
+  }
+  #setup .welcome {
+    display: none;
+  }
+}
+@media (max-height: 710px) {
+  #setupForm {
+    display: flex;
+    flex-direction: column;
+    max-height: max(395px, calc(100dvh - 101px));
+  }
+  #setupBody {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #ffffff35 transparent;
+    padding-right: 6px;
+  }
+  #setupFoot {
+    display: none;
+  }
+  #setupSteps {
+    gap: 9px;
+    margin-top: 16px;
+  }
+}

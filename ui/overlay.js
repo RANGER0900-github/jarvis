@@ -29,7 +29,14 @@ function render(view) {
         progress.total +
         (progress.i ? '  ·  ✓ ' + progress.done.at(-1) : '  ·  ' + progress.label);
   }
-  orb.update(phase, motion, phase !== 'idle');
+  const compact = phase === 'compact';
+  // Paint a single orb while idle. Keep background GPU usage low.
+  orb.update(phase, motion && !compact, phase !== 'idle');
+  document.body.classList.toggle('compact', compact);
+  $('expand').title =
+    compact && view.panelShortcut ? 'Open dashboard · Ctrl + Alt + Shift + ↓' : 'Open dashboard';
+  $('stop').title = compact ? 'Turn off compact panel · Restore from tray' : 'Dismiss';
+  $('stop').setAttribute('aria-label', $('stop').title);
   approval = id;
   const review = phase === 'approval';
   $('review').hidden = !review;
@@ -48,6 +55,10 @@ function render(view) {
     );
   $('stage').textContent =
     {
+      compact:
+        { ready: 'Wake on', loading: 'Starting…', error: 'Check mic', listening: 'Listening' }[
+          view.microphone
+        ] || 'Mic off',
       listening: view.follow ? 'Follow-up · Listening' : 'Listening',
       approval: 'Review request',
       working: title + '…',
@@ -78,7 +89,11 @@ window.jarvis.listen((name, data) => {
   if (name === 'view') render(data);
   if (name === 'level') orb.target = data;
 });
-$('stop').onclick = () => call('cancel');
+$('stop').onclick = () => call(document.body.classList.contains('compact') ? 'dismissPanel' : 'cancel');
+$('expand').onclick = () => call('dashboard');
+$('pill').onclick = (event) => {
+  if (document.body.classList.contains('compact') && !event.target.closest('button')) call('dashboard');
+};
 $('more').onclick = () => call('details');
 $('approve').onclick = () => call('approve', { id: approval, ok: true });
 $('decline').onclick = () => call('approve', { id: approval, ok: false });

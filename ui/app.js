@@ -40,6 +40,11 @@ const options = {
     'Windows control',
     'Read screen text and control apps. Ask first reviews typing, clicks and screenshots.',
   ],
+  miniPanel: [
+    'PanelTop',
+    'Compact panel',
+    'Keep Jarvis at the top of the screen when you close or minimize the dashboard. Click the arrow to reopen it.',
+  ],
   startup: ['Power', 'Start with Windows', 'Run in the system tray when you sign in.'],
   speaks: ['Volume2', 'Spoken replies', 'Read answers aloud and follow the captions.'],
   cloudVoice: [
@@ -303,6 +308,7 @@ function go(id) {
   if (page === 'activity') activity();
   if (page === 'commands') directory();
   if (page === 'home') waves();
+  if (page === 'setup') startSetup();
   if (page !== 'connect') $('editor').replaceChildren();
   display();
 }
@@ -318,7 +324,11 @@ function status() {
   $('permissions').lastElementChild.textContent =
     { ask: 'Ask first', custom: 'Custom', full: 'Full access' }[prefs.access] || 'Ask first';
   $('permissions').dataset.mode = prefs.access;
-  $('close').title = prefs.setup ? 'Close to system tray' : 'Exit setup';
+  $('close').title = prefs.setup
+    ? prefs.miniPanel
+      ? 'Close to compact panel'
+      : 'Close to system tray'
+    : 'Exit and resume setup later';
   $('status').className = ['ready', 'listening'].includes(microphone)
     ? 'online'
     : microphone === 'error'
@@ -469,6 +479,7 @@ function preferences() {
   $('kbd').textContent = hotkey
     ? 'Press Ctrl + Shift + Space to listen or stop. Closing the window keeps Jarvis in the tray.'
     : 'Use the tray or microphone button to start listening. The global shortcut is unavailable.';
+  if (snapshot.panelShortcut) $('kbd').textContent += ' Press Ctrl + Alt + Shift + ↓ to open the dashboard.';
   const group = (keys) =>
     '<div class="card options">' + keys.map((k) => option(k, prefs[k])).join('') + '</div>';
   const select = (key, label, values) =>
@@ -526,7 +537,7 @@ function preferences() {
     ) +
     '</div>' +
     '<div class="group">Permissions and appearance</div>' +
-    group(['browser', 'desktop', 'startup', 'motion']);
+    group(['browser', 'desktop', 'startup', 'miniPanel', 'motion']);
 }
 function routeInfo() {
   const active = snapshot.connections.filter(
@@ -596,7 +607,7 @@ function voiceStudio(select) {
     '</div>' +
     (geminiReady && p.cloudVoice
       ? '<div class="inline">' +
-        form('speaker', 'Voice', v.voices) +
+        form('speaker', p.language === 'hinglish' ? 'Hindi voice' : 'English voice', v.voices) +
         select('ttsModel', 'Model', [
           [v.engines[0], 'Flash-Lite · faster'],
           [v.engines[1], 'Flash · higher quality'],
@@ -714,6 +725,14 @@ function editor(id) {
       '<p>Built-in commands run on this PC. Browser searches still reach websites. You can turn off cloud speech in Settings.</p>' +
       (!active ? '<button class="primary" data-activate="offline">Use on-device mode</button>' : '');
   else {
+    if (id !== 'custom')
+      html +=
+        '<button type="button" class="link" data-help-provider="' +
+        id +
+        '">' +
+        (c.agent || ['ollama', 'lmstudio'].includes(id) ? 'Provider setup' : 'Create API key') +
+        icon('ExternalLink') +
+        '</button>';
     if (c.cli)
       html +=
         '<div class="row"><button class="link" id="detect">' +
@@ -910,6 +929,7 @@ document.addEventListener('click', async (e) => {
         language: snapshot.prefs.language === 'hinglish' ? 'english' : 'hinglish',
       });
     if (id === 'preview') return await call(busy() ? 'cancel' : 'voicePreview');
+    if (d.helpProvider) return await call('providerLink', d.helpProvider);
     if (d.page) return go(d.page);
     if (d.query) return requestText(d.query);
     if (d.profile) return editor(d.profile);
@@ -925,13 +945,6 @@ document.addEventListener('click', async (e) => {
     }
     if (b.closest('#editor') && id) return await connectionAction(b);
     switch (id) {
-      case 'begin': {
-        const prefs = { setup: true, language: $('introLang').value };
-        for (const item of $('choices').querySelectorAll('input')) prefs[item.dataset.setting] = item.checked;
-        await call('prefs', prefs);
-        go('home');
-        break;
-      }
       case 'min':
       case 'clear':
       case 'privacy':
@@ -1036,7 +1049,4 @@ window.jarvis.listen((key, data) => {
   else if (key === 'page') go(data);
 });
 for (const el of document.querySelectorAll('[data-i]')) el.outerHTML = icon(el.dataset.i);
-$('choices').innerHTML = ['mic', 'browser', 'desktop', 'startup']
-  .map((k) => option(k, k !== 'startup'))
-  .join('');
 call('ready');

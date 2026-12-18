@@ -1,12 +1,16 @@
-# Jarvis 4.0 for Windows
+# Jarvis 4.1 for Windows
 
-A desktop assistant with offline English and Hinglish recognition, live Roman captions, a voice-reactive orb and optional language models. The target is 64-bit Windows 10 22H2 or Windows 11 on an Intel or AMD PC. This is an unsigned build. See [verification and known limits](docs/verification.md) for what has been tested.
+A desktop assistant with offline English and Hinglish recognition, live Roman captions, a voice-reactive orb and a compact desktop panel. The target is 64-bit Windows 10 22H2 or Windows 11 on an Intel or AMD PC. This is an unsigned build. See [verification and known limits](docs/verification.md) for what has been tested.
 
-[Download the Windows installer](https://github.com/RANGER0900-github/jarvis/releases/download/v4.0.0/Jarvis-Setup-4.0.0-x64.exe) · [Portable ZIP](https://github.com/RANGER0900-github/jarvis/releases/download/v4.0.0/Jarvis-4.0.0-Windows-x64.zip) · [Video preview](https://github.com/RANGER0900-github/jarvis/releases/download/v4.0.0/Jarvis-4.0-Preview.mp4) · [Release files and checksums](https://github.com/RANGER0900-github/jarvis/releases/tag/v4.0.0)
+[Download the Windows installer](https://github.com/RANGER0900-github/jarvis/releases/download/v4.1.0/Jarvis-Setup-4.1.0-x64.exe) · [Portable ZIP](https://github.com/RANGER0900-github/jarvis/releases/download/v4.1.0/Jarvis-4.1.0-Windows-x64.zip) · [Studio 4.0 video](https://github.com/RANGER0900-github/jarvis/releases/download/v4.1.0/Jarvis-4.0-Preview.mp4) · [Release files and checksums](https://github.com/RANGER0900-github/jarvis/releases/tag/v4.1.0)
+
+**First launch requires internet access, a [Gemini API key](https://aistudio.google.com/apikey) and a second provider.** NVIDIA NIM is preselected. Choose Ollama or LM Studio to use a local chat model without a second cloud key. Check your provider’s pricing and limits.
+
+![Jarvis 4.1 voice setup](docs/setup.png)
+
+## Jarvis Studio
 
 ![Jarvis Studio with the Canara Bank comparison](docs/studio.png)
-
-## New in Studio
 
 Try **“Canara Bank SIP calculator banao”**. The calculator runs locally and can retrieve the bank’s official recurring deposit terms and published interest rates. Ask **“Monthly investment 10000 kar do”**, then **“Ab iska PDF bana do”**. Use **Assistant → Studio → Artifacts** to search, reopen and export your work. [Read the complete Studio guide and verification notes](docs/studio.md).
 
@@ -14,15 +18,19 @@ Try **“Canara Bank SIP calculator banao”**. The calculator runs locally and 
 
 ## Get started
 
-**Upgrading from an earlier version?** Quit Jarvis from the Windows notification area and back up any important data in `%APPDATA%\Jarvis` before installing. Version 4.0 uses the same profile folder. If you already completed setup, use the language button on **Assistant** to switch to Hinglish and **Connections → Gemini** to connect Charon.
+**Upgrading from an earlier version?** Quit Jarvis from the Windows notification area and back up any important data in `%APPDATA%\Jarvis` before installing. Version 4.1 uses the same profile folder. Existing profiles with both connections go straight to the dashboard and retain their voice for both languages. Other profiles complete the new setup once. Prior permission choices carry over. You can disconnect a provider later in Connections.
 
-1. Run **Jarvis-Setup-4.0.0-x64.exe** and review the installation prompt. The installer includes the app, runtime, fonts and offline English and Hindi speech models. It installs for your Windows account. The alternative **Jarvis-4.0.0-Windows-x64.zip** works by extracting the entire folder and running **Jarvis.exe** from it. Keep the other files beside it.
-2. Choose **English** or **Hinglish**. Review the switches for **Wake on “Jarvis”**, **Browser control**, **Windows control** and **Start with Windows**. The first three are suggested. Turn off any you do not want, then choose **Allow selected and start**. With all switches off you can still type, calculate, save notes, set timers and use a model.
-3. Wait for **Wake word on**. Say **“Jarvis, set a timer for five minutes.”** You can also say “Jarvis”, wait for the small orb, then speak. The overlay appears at the top center of the display containing your pointer. It shows partial words, the current task and captions for each spoken phrase, then fades.
-4. Try **“Jarvis, play Yellow by Coldplay on YouTube.”** Jarvis opens its own Edge or Chrome window. If a site shows a consent or sign-in page, complete it yourself and repeat the request.
-5. Close the main window to leave Jarvis in the Windows notification area. Click the tray icon to reopen it. Right-click to pause the wake word or quit. **Settings** lets you change permissions, voice, speed, motion and startup.
+1. Run **Jarvis-Setup-4.1.0-x64.exe** and review the installation prompt. The installer includes the app, runtime, fonts and offline English and Hindi speech models. It installs for your Windows account. The alternative **Jarvis-4.1.0-Windows-x64.zip** works by extracting the entire folder and running **Jarvis.exe** from it. Keep the other files beside it.
+2. Paste a key from **Create Gemini key**. Choose **Check key & continue** to check the model list. Blank replacement fields keep a saved key. A new key replaces the set for that provider.
+3. Choose a second provider. Use [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) or start your local server with a downloaded model and choose **Sync models**. For Codex and Hermes, install and sign in to the CLI first. Jarvis checks for the executable. For custom servers and Hermes Gateway, you can enter a model ID manually. The provider you select becomes your chat connection. Model listings and CLI detection do not guarantee generation access.
+4. Preview **English** and **Hindi · Hinglish** independently. Both default to Charon. Six English clips and five Hinglish clips play locally without API usage. They were generated with Gemini TTS. The language button switches between your saved choices. All eight voices are available in **Settings → Voice studio**. If you turn off Gemini speech, Windows handles playback.
+5. Review microphone, browser, desktop, startup and compact panel switches. Choose **Start Jarvis**. You can turn every switch off and still type commands. If you exit setup, Jarvis resumes the last saved step on relaunch. Keys are saved only after you continue. **Start over** clears the draft and preserves existing projects and connections.
+6. With the microphone enabled, wait for **Wake word on**. Say “Jarvis, play Yellow by Coldplay on YouTube.” The panel expands for tasks, approvals and captions. Complete any site sign-in or consent prompts yourself.
+7. Close or minimize the dashboard to show the small panel at the top center of the screen. Click its arrow or press **Ctrl + Alt + Shift + ↓** to reopen the dashboard. The **×** on the idle panel switches to tray only. Restore it from the tray menu or Settings. The tray icon also opens the dashboard if the keyboard shortcut is unavailable. Right-click the icon to quit.
 
-The installer and executable are unsigned. Windows may show a publisher warning. Check the file you received against the supplied SHA-256 list, and use your normal software trust policy. From the download directory, PowerShell can show the hash with `Get-FileHash .\Jarvis-Setup-4.0.0-x64.exe -Algorithm SHA256`. A matching checksum checks file integrity. It does not authenticate the publisher.
+![Compact panel with dashboard arrow](docs/compact.png)
+
+The installer and executable are unsigned. Windows may show a publisher warning. Check the file you received against the supplied SHA-256 list, and use your normal software trust policy. From the download directory, PowerShell can show the hash with `Get-FileHash .\Jarvis-Setup-4.1.0-x64.exe -Algorithm SHA256`. A matching checksum checks file integrity. It does not authenticate the publisher.
 
 ## What to try first
 
@@ -121,7 +129,7 @@ Choose **Assistant → View all** for searchable examples. Select one to edit be
 
 ## Choose a model
 
-**On device** is the default. Built-in commands work without a model or key. For open-ended questions, choose **Connections**, then a provider. Saving selects that connection. Try a short question after saving to verify access. Your model or service may charge for usage.
+After setup, select **On device** for built-in commands without model requests. For open-ended questions, choose **Connections**, then a provider. Saving selects that connection. Try a short question after saving to verify access. Your model or service may charge for usage.
 
 | Connection | Setup |
 | --- | --- |
@@ -133,7 +141,7 @@ Choose **Assistant → View all** for searchable examples. Select one to edit be
 | Hermes CLI | Use an installed and configured Windows `hermes.exe`. Find it, load recent CLI sessions or enter a session ID. Save and use. Restart Jarvis after changing PATH. |
 | Hermes Gateway | Start your Hermes API server. The default is `http://127.0.0.1:8642/v1` with model `hermes-agent`. Enter its `API_SERVER_KEY` when configured. Load a gateway session or supply the same session ID in both clients. This also works when Hermes is in WSL and its server is reachable through Windows localhost. |
 
-Use HTTPS for remote API endpoints. Plain HTTP is limited to loopback. Give the base path without credentials, query parameters or fragments. Changing a server address requires a new key or removal of the old one. A model listing is optional when you know the correct ID.
+Use HTTPS for remote API endpoints. Plain HTTP is limited to loopback. Give the base path without credentials, query parameters or fragments. Changing a server address requires a new key or removal of the old one. The custom server option supports manual IDs when a model list is unavailable.
 
 **Switch and resume.** The provider menu in Assistant switches saved connections. “Ask Ollama for a study plan” and “Ask Codex how recursion works” can use another configured connection for one request. “Ask Hermes to review the last answer” shows the excerpt before sharing. Review prompts and cross-provider requests need approval. Each CLI and gateway can continue its selected conversation across launches. Gateway and CLI conversations are distinct. Jarvis does not mirror every chat, file or credential between accounts. **New chat** clears local context and detaches any current thread. **Disconnect** removes the saved profile and key from Jarvis. Neither deletes an external service's history.
 
@@ -180,4 +188,4 @@ The installer and unpacked application appear in `dist`. To regenerate the speec
 
 Pushes to main and pull requests run the standard tests, verify the two speech models, build the Windows x64 installer and check its payload. Find the installer, portable and source ZIPs, preview, voice sample and checksums in the **Jarvis-Windows-x64** workflow artifact.
 
-For maintainers, create a draft GitHub release with a tag matching the package version, such as `v4.0.0`. Use **Actions → Test and package Jarvis → Run workflow** on main and select the option to attach files. Publish the draft against the commit that passed the workflow. Publishing the tag does not start another upload. The workflow can replace files in a matching draft only. Review the files before publishing. No Gemini or NVIDIA keys are required for this workflow.
+For maintainers, create a draft GitHub release with a tag matching the package version, such as `v4.1.0`. Use **Actions → Test and package Jarvis → Run workflow** on main and select the option to attach files. Publish the draft against the commit that passed the workflow. Publishing the tag does not start another upload. The workflow can replace files in a matching draft only. Review the files before publishing. No Gemini or NVIDIA keys are required for this workflow.

@@ -1,8 +1,10 @@
 Install Jarvis for this Windows account?
 
-Setup installs the Jarvis desktop app, a private Electron runtime and offline US English and Hindi voice models. You do not need Python, Node.js or an API key. No system-wide voice service is installed.
+Setup installs the Jarvis desktop app, a private Electron runtime and offline US English and Hindi voice models. Python and Node.js are not required. No system-wide voice service is installed.
 
-On first launch you can choose microphone access, browser automation, desktop control, and whether Jarvis starts at sign-in. Leave any permission off to decline. You can change these choices in Settings.
+First launch requires internet access, a Gemini API key and a second model provider such as NVIDIA NIM or a local Ollama server. Providers may charge for usage. Jarvis checks provider model lists and saves completed steps with keys encrypted for your Windows account.
+
+You can choose microphone access, browser automation, desktop control, and whether Jarvis starts at sign-in. Leave any permission off to decline. You can change these choices in Settings.
 
 Voice recognition happens on this PC. Nearby voices and media can trigger commands. Turn listening off in the system tray when you need privacy. Ask first reviews sensitive actions. Full access skips Jarvis approvals for supported actions, including voice commands, sending data to configured services, and changing files. It persists until you change it.
 

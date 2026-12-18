@@ -30,6 +30,16 @@ const agents = require('./agents');
 const { Speaker, phrases } = require('./speech');
 const { Workspace } = require('./workspace');
 const { GeminiVoice, styles, voices: cloudVoices, engines } = require('./voice-api');
+const { Setup, links, migrate, selectVoice } = require('./setup');
+let onboarding,
+  panelShortcut = false,
+  dashboardReady = false;
+const samples = Object.fromEntries(
+  ['english', 'hinglish'].map((lang) => [
+    lang,
+    cloudVoices.filter((v) => fs.existsSync(path.join(app.getAppPath(), 'assets', v + '-' + lang + '.ogg'))),
+  ]),
+);
 const { roman, reply } = require('./language');
 const speaker = new Speaker(),
   cloud = new GeminiVoice();
@@ -63,6 +73,7 @@ const defaults = {
   concise: true,
   project: 'Default',
   setup: false,
+  miniPanel: true,
   startup: false,
   mic: false,
   browser: false,
@@ -155,6 +166,7 @@ function serveResources() {
     svg: 'image/svg+xml',
     mjs: 'text/javascript; charset=utf-8',
     gz: 'application/octet-stream',
+    ogg: 'audio/ogg',
   };
   protocol.handle('jarvis', async (req) => {
     const url = new URL(req.url);
@@ -183,7 +195,7 @@ function serveResources() {
       (audioDoc ? "'unsafe-eval'" : '') +
       "; style-src 'self'" +
       (art ? " 'unsafe-inline'" : '') +
-      "; img-src 'self' data:; font-src 'self'; media-src blob:; connect-src 'self'" +
+      "; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; connect-src 'self'" +
       (audioDoc || decoder ? ' data: blob:' : '') +
       "; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     try {
@@ -244,15 +256,26 @@ function windowFor(page, params) {
 function readSettings() {
   try {
     const parsed = JSON.parse(fs.readFileSync(filename, 'utf8'));
-    if (parsed.setup === true && Object.hasOwn(catalog, parsed.provider) && parsed.profiles)
-      Object.assign(settings, parsed);
+    if (
+      typeof parsed.setup !== 'boolean' ||
+      !Object.hasOwn(catalog, parsed.provider) ||
+      !parsed.profiles ||
+      typeof parsed.profiles !== 'object' ||
+      Array.isArray(parsed.profiles)
+    )
+      throw Error('Invalid settings');
+    Object.assign(settings, parsed);
   } catch (e) {
-    if (e.code !== 'ENOENT') badge = 'Saved preferences could not be read. Check your settings.';
+    if (e.code !== 'ENOENT') {
+      // Preserve damaged preferences before allowing any new write to the profile.
+      fs.copyFileSync(filename, filename + '.unreadable-' + Date.now(), fs.constants.COPYFILE_EXCL);
+      badge = 'Unreadable preferences were backed up in your Jarvis folder.';
+    }
   }
 }
-function save() {
+function save(value = settings) {
   fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(filename + '.tmp', JSON.stringify(settings), { mode: 0o600, flush: true });
+  fs.writeFileSync(filename + '.tmp', JSON.stringify(value), { mode: 0o600, flush: true });
   fs.renameSync(filename + '.tmp', filename);
 }
 const vault = {
@@ -278,7 +301,7 @@ function panelView() {
   return { phase: view.phase, title: view.title, motion: view.motion };
 }
 function sync() {
-  const { profiles, tavilyKey, beforeFull, ...prefs } = settings;
+  const { profiles, tavilyKey, beforeFull, wizard, ...prefs } = settings;
   prefs.hasTavily = !!tavilyKey;
   send(main, 'sync', {
     prefs,
@@ -286,10 +309,11 @@ function sync() {
     geminiReady: hasGemini(profiles),
     detected,
     cloudStatus,
-    voiceOptions: { voices: cloudVoices, styles: Object.keys(styles), engines },
+    voiceOptions: { samples, voices: cloudVoices, styles: Object.keys(styles), engines },
     microphone,
     micError,
     hotkey,
+    panelShortcut,
     voices,
     badge,
     tasks: utility?.list() || [],
@@ -297,6 +321,7 @@ function sync() {
     view: panelView(),
   });
   menu();
+  if (view.phase === 'idle' && !fade) restPanel();
 }
 function refreshVoices() {
   voices = [...new Set([...webVoices, ...nativeVoices])];
@@ -319,13 +344,13 @@ function applyAudio() {
     });
 }
 function updatePrefs(input) {
+  if (!settings.setup || input.setup !== undefined) throw Error('Complete the setup steps first.');
   const next = { ...settings };
-  for (const k of ['mic', 'browser', 'desktop', 'speaks', 'motion', 'startup'])
+  for (const k of ['mic', 'browser', 'desktop', 'speaks', 'motion', 'startup', 'miniPanel'])
     if (typeof input[k] === 'boolean') next[k] = input[k];
   if (typeof input.voice === 'string') next.voice = input.voice.slice(0, 160);
   if (typeof input.rate === 'number' && input.rate >= 0.7 && input.rate <= 1.4) next.rate = input.rate;
-  if (['english', 'hinglish'].includes(input.language)) next.language = input.language;
-  if (cloudVoices.includes(input.speaker)) next.speaker = input.speaker;
+  selectVoice(next, input);
   if (engines.includes(input.ttsModel)) next.ttsModel = input.ttsModel;
   if (Object.hasOwn(styles, input.tone)) next.tone = input.tone;
   if (typeof input.direction === 'string') next.direction = roman(input.direction).slice(0, 200);
@@ -360,8 +385,7 @@ function updatePrefs(input) {
     cancel();
     cloudStatus = '';
   }
-  if (input.setup === true) next.setup = true;
-  if (windows && (next.startup !== settings.startup || input.setup === true)) {
+  if (windows && next.startup !== settings.startup) {
     app.setLoginItemSettings({ name: APP_ID, openAtLogin: next.startup, args: ['--background'] });
   }
   if (settings.auto !== next.auto || settings.routingMode !== next.routingMode) models.thread = null;
@@ -372,20 +396,31 @@ function updatePrefs(input) {
     followPending = false;
     finish();
   }
+  save(next);
   Object.assign(settings, next);
-  save();
   applyAudio();
   sync();
 }
 function openPanel(page) {
-  if (!main || main.isDestroyed()) return;
+  if (!main || main.isDestroyed() || locked || exiting) return;
   if (main.isMinimized()) main.restore();
   main.show();
   main.focus();
+  if (view.phase === 'idle') hide();
   if (page) send(main, 'page', page);
 }
 function menu() {
   if (!tray) return;
+  if (!settings.setup) {
+    tray.setToolTip('Jarvis · Finish setup');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Resume setup', click: () => openPanel() },
+        { label: 'Quit Jarvis', click: () => app.quit() },
+      ]),
+    );
+    return;
+  }
   tray.setToolTip(
     'Jarvis · ' +
       ({
@@ -398,6 +433,12 @@ function menu() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Jarvis', click: () => openPanel('home') },
+      {
+        label: 'Show compact panel',
+        type: 'checkbox',
+        checked: settings.miniPanel,
+        click: () => updatePrefs({ miniPanel: !settings.miniPanel }),
+      },
       { label: 'Stop task', enabled: !!current || !!speechId, click: cancel },
       {
         label: settings.access === 'full' ? 'Turn off Full access' : 'Permissions',
@@ -418,6 +459,33 @@ function menu() {
     ]),
   );
 }
+function restPanel() {
+  if (!dashboardReady || !overlay || overlay.isDestroyed() || view.phase !== 'idle') return;
+  if (
+    exiting ||
+    locked ||
+    !settings.setup ||
+    !settings.miniPanel ||
+    !main ||
+    main.isDestroyed() ||
+    (main.isVisible() && !main.isMinimized())
+  )
+    return hide();
+  const area = screen.getDisplayMatching(main.getBounds()).workArea;
+  const width = Math.min(246, area.width);
+  overlay.setBounds({ x: Math.round(area.x + (area.width - width) / 2), y: area.y + 4, width, height: 60 });
+  send(overlay, 'view', { phase: 'compact', motion: settings.motion, microphone, panelShortcut });
+  if (!overlay.isVisible()) overlay.showInactive();
+}
+function toPanel() {
+  if (!settings.setup) return app.quit();
+  main.hide();
+  if (view.phase === 'idle') restPanel();
+  else {
+    shouldOverlay = true;
+    render(view);
+  }
+}
 function showOverlay(h = 164) {
   if (!shouldOverlay || locked || overlay.isDestroyed()) return hide();
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
@@ -432,6 +500,7 @@ function showOverlay(h = 164) {
 }
 function render(next) {
   clearTimeout(fade);
+  fade = null;
   view = { ...next, motion: settings.motion };
   send(main, 'view', panelView());
   send(overlay, 'view', view);
@@ -450,7 +519,11 @@ function render(next) {
                 : 264
             : 164,
     );
-  else fade = setTimeout(hide, 380);
+  else
+    fade = setTimeout(() => {
+      fade = null;
+      restPanel();
+    }, 380);
 }
 function idle() {
   clearTimeout(ticker);
@@ -886,7 +959,7 @@ function logTask(task, outcome) {
   }
 }
 function drain() {
-  if (exiting || !pending.length || locked || view.phase !== 'idle' || current) return;
+  if (!settings.setup || exiting || !pending.length || locked || view.phase !== 'idle' || current) return;
   shouldOverlay = true;
   present(pending.shift());
 }
@@ -942,7 +1015,7 @@ async function handle(win, name, arg) {
         if (settings.interrupt && settings.mic && !locked && (current || speechId)) cancel();
         return;
       case 'wake':
-        if (locked || current || !settings.mic || speechId) return;
+        if (!settings.setup || locked || current || !settings.mic || speechId) return;
         clearTimeout(ticker);
         shouldOverlay = true;
         render({ phase: 'listening', query: '', follow: arg?.follow === true });
@@ -986,8 +1059,12 @@ async function handle(win, name, arg) {
   if (win !== overlay.webContents && win !== main.webContents) return;
   if (win === overlay.webContents && name === 'overlayReady') {
     send(overlay, 'view', view);
+    restPanel();
     return;
   }
+  if (name === 'dashboard') return openPanel();
+  if (name === 'dismissPanel' && view.phase === 'idle' && settings.setup && !locked)
+    return updatePrefs({ miniPanel: false });
   if (name === 'cancel') return cancel();
   if (name === 'approve' && approval && approval.id === arg?.id) {
     approval.resolve(arg.ok === true);
@@ -998,13 +1075,29 @@ async function handle(win, name, arg) {
     return;
   }
   if (win !== main.webContents) return;
+  if (!settings.setup && !['ready', 'quit', 'min', 'setup', 'providerLink'].includes(name))
+    throw Error('Complete the setup steps first.');
   switch (name) {
     case 'ready':
       sync();
       return;
+    case 'providerLink':
+      if (!locked && typeof arg === 'string' && Object.hasOwn(links, arg))
+        return shell.openExternal(links[arg]);
+      throw Error('No setup link for this provider.');
+    case 'setup': {
+      if (locked || !onboarding || exiting) throw Error('Setup is unavailable.');
+      const result = await onboarding.run(arg);
+      if (result.done) {
+        onboarding = null;
+        applyAudio();
+        sync();
+        drain();
+      }
+      return result;
+    }
     case 'hide':
-      main.hide();
-      return;
+      return toPanel();
     case 'min':
       main.minimize();
       return;
@@ -1166,6 +1259,7 @@ async function handle(win, name, arg) {
 }
 function init() {
   readSettings();
+  migrate(settings);
   if (!hasGemini(settings.profiles)) {
     settings.auto = false;
     settings.cloudVoice = false;
@@ -1180,6 +1274,21 @@ function init() {
   browser = new Browser({ profileDir: path.join(dataDir, 'Browser') });
   desktop = new Desktop();
   models = new Models({ settings, vault, save, dataDir, agents });
+  if (!settings.setup)
+    onboarding = new Setup(settings, models, (next) => {
+      if (exiting || locked) throw Error('Unlock your session before continuing.');
+      save(next);
+      delete settings.wizard;
+      delete settings.upgrading;
+      Object.assign(settings, next);
+      if (windows && next.setup) {
+        try {
+          app.setLoginItemSettings({ name: APP_ID, openAtLogin: next.startup, args: ['--background'] });
+        } catch {
+          badge = 'Check Start with Windows in Settings. Windows could not apply the change.';
+        }
+      }
+    });
   if (workspace) {
     library = models.library = new Library(workspace);
     studio = new Studio({
@@ -1225,7 +1334,7 @@ function init() {
   main.on('close', (e) => {
     if (!exiting && settings.setup) {
       e.preventDefault();
-      main.hide();
+      toPanel();
     } else if (!exiting) app.quit();
   });
   overlay = windowFor('overlay', {
@@ -1239,9 +1348,33 @@ function init() {
     hasShadow: false,
   });
   overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.on('close', (e) => {
+    if (!exiting) {
+      e.preventDefault();
+      if (view.phase === 'idle') hide();
+      else cancel();
+    }
+  });
+  main.on('minimize', () => {
+    if (view.phase === 'idle') restPanel();
+    else {
+      shouldOverlay = true;
+      render(view);
+    }
+  });
+  for (const event of ['restore', 'show'])
+    main.on(event, () => {
+      if (view.phase === 'idle') hide();
+    });
+  for (const event of ['display-added', 'display-removed', 'display-metrics-changed'])
+    screen.on(event, () => {
+      if (view.phase === 'idle') restPanel();
+      else if (overlay.isVisible()) render(view);
+    });
   audio = windowFor('audio', { width: 20, height: 20, skipTaskbar: true, focusable: false });
   main.once('ready-to-show', () => {
     if (!settings.setup || !process.argv.includes('--background')) openPanel();
+    dashboardReady = true;
     utility = new Utilities({ dataDir, onAlert: alertUser });
     sync();
   });
@@ -1250,6 +1383,7 @@ function init() {
     tray.on('click', () => openPanel('home'));
     menu();
   }
+  panelShortcut = globalShortcut.register('Control+Alt+Shift+Down', () => openPanel());
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
@@ -1263,10 +1397,12 @@ function init() {
   });
   powerMonitor.on('unlock-screen', () => {
     locked = false;
+    restPanel();
     applyAudio();
     drain();
   });
   powerMonitor.on('resume', () => {
+    restPanel();
     if (settings.mic && !locked) applyAudio();
   });
 }
