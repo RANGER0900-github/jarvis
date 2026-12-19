@@ -4,12 +4,13 @@ const { Browser } = require('./browser');
 const { plan, execute } = require('./router');
 const { Library, enabled } = require('./library');
 const { contextual } = require('./flows');
-const { compare, shopping, verify, Discord, markets } = require('./connectors');
+const { compare, shopping, verify, Discord, marketFor } = require('./connectors');
 const { publicFile, publicUrl, links } = require('./research');
 const { Scheduler, Journal, wait, modes } = require('./jobs');
 const { hasSecret } = require('./tasks');
 const { catalog } = require('./models');
 const path = require('node:path');
+const { question, answer, choicesFor } = require('./dialogue');
 
 class Windows {
   constructor(options = {}) {
@@ -140,12 +141,21 @@ class Agent {
       return [];
     }
   }
-  snapshot() {
+  snapshot(compact = false) {
     const queue = this.queue;
+    const all = queue.list();
+    // Do not transfer the entire private journal on each progress tick.
+    const jobs = compact
+      ? all.filter((j, i) => i === 0 || (!j.saved && !['completed', 'cancelled'].includes(j.status)))
+      : all;
     return {
+      project: this.settings.project,
       warning:
         queue.warning || (!queue.store ? 'Secure task storage unavailable. Jobs are in memory only.' : ''),
-      jobs: queue.list(),
+      jobs: jobs.map((j) => ({
+        ...j,
+        steps: j.steps.map((s) => (s.need ? { ...s, options: choicesFor(j, s).map((x) => x.label) } : s)),
+      })),
       contacts: this.contacts(),
       connected: !!this.settings.discordKey,
     };
@@ -160,21 +170,14 @@ class Agent {
           q.wake();
         } catch {}
       }
-      return this.snapshot();
+      return this.snapshot(arg.compact);
     }
     if (arg.op === 'save') q.submit(arg.text, { saved: true });
     else if (arg.op === 'start') q.submit(arg.text);
     else if (arg.op === 'options') {
-      if (
-        !Object.hasOwn(modes, arg.mode) ||
-        (arg.market && !Object.hasOwn(markets, arg.market)) ||
-        !['', 'disc', 'digital', 'pro'].includes(arg.edition)
-      )
-        throw Error('Choose valid settings.');
+      if (!Object.hasOwn(modes, arg.mode)) throw Error('Choose a valid performance mode.');
       Object.assign(p, {
         jobMode: arg.mode,
-        market: arg.market,
-        edition: arg.edition,
         jobCalls: Math.min(100, Math.max(1, Math.floor(+arg.calls || 12))),
         jobTokens: Math.min(500000, Math.max(1000, Math.floor(+arg.tokens || 60000))),
       });
@@ -209,6 +212,17 @@ class Agent {
       }
       p.contacts = this.vault.seal(JSON.stringify(contacts));
       this.save();
+    } else if (arg.op === 'answer') {
+      const j = q.get(arg.id),
+        s = j.steps[arg.step];
+      if (
+        !s ||
+        s.need !== arg.need ||
+        !Number.isInteger(arg.index) ||
+        choicesFor(j, s)[arg.index]?.label !== arg.label
+      )
+        throw Error('That choice has changed.');
+      answer(q, j, s, arg.index);
     } else if (arg.op === 'inspect') {
       const j = q.get(arg.id),
         output = j.steps[arg.step]?.output;
@@ -253,7 +267,7 @@ class Agent {
       j.status = 'paused';
       q.save(j);
     } else q.control(arg);
-    return this.snapshot();
+    return this.snapshot(arg.compact);
   }
   model(j, s, c) {
     const m = Object.create(this.models);
@@ -262,7 +276,7 @@ class Agent {
       c.check();
       const size = Math.ceil((prompt.length + (opts.context?.length || 0)) / 3);
       if ((j.calls || 0) >= this.settings.jobCalls || (j.tokens || 0) + size > this.settings.jobTokens)
-        throw wait('Model budget reached. Increase it in Task Center or revise the task.');
+        throw wait('Model budget reached. Increase the allowance in Settings or shorten the request.');
       j.calls = (j.calls || 0) + 1;
       j.tokens = (j.tokens || 0) + size;
       if (catalog[opts.provider || this.settings.provider]?.agent) c.commit();
@@ -364,13 +378,43 @@ class Agent {
         : { text: 'No unique contact. A draft will be retained.' };
     }
     if (s.tool === 'shop' || s.tool === 'research') {
-      const opts = s.tool === 'shop' ? shopping(d.query, p) : null;
+      const requested = s.product || d.query;
+      const opts =
+        s.tool === 'shop'
+          ? shopping(requested, { market: s.market || marketFor(d.query) || p.market, locale: this.locale })
+          : null;
+      if (opts && s.variant) opts.variant = s.variant;
       if (opts && !p.browser && !(p.tavilyEnabled && p.cloud) && !opts.query.includes('https://'))
         throw wait('Enable browser search or configure Tavily, then resume.');
       const query = opts?.query || d.query;
       if (session && p.browser) ctx.directLinks = await this.windows.search(j, query, signal);
       if (opts) {
-        const result = await this.compare(opts, ctx);
+        let result;
+        try {
+          result = await this.compare(opts, ctx);
+        } catch (e) {
+          // A search without two comparable offers can still give the user
+          // sources. Never pass an unverified result to a delivery step.
+          if (!e.insufficient || j.steps.some((x) => x.tool === 'send' && x.data.price === s.id)) throw e;
+          check();
+          stage('Checking other public sources');
+          try {
+            const report = await execute(
+              { scope: 'studio', op: 'research', title: 'Product research', query },
+              ctx,
+            );
+            check();
+            return {
+              ...report,
+              version: library.active.version,
+              referenceOnly: true,
+              text: 'I couldn’t verify a lowest price. I saved the public sources for comparison.',
+            };
+          } catch (error) {
+            if (signal.aborted || error.waiting || error.message === 'Cancelled.') throw error;
+            throw e;
+          }
+        }
         check();
         const a = library.save({
           kind: 'report',
@@ -392,12 +436,19 @@ class Agent {
         return { url: f.url, text: 'Verified public link.' };
       }
       const step = j.steps[d.price];
+      if (step.output.referenceOnly) return { text: 'Sources saved. No price verified.' };
       if (
         step.index === undefined &&
         step.output.rows.some((r) => r.shipping === null) &&
         j.steps.some((x) => x.tool === 'send' && x.data.price === d.price)
       )
-        throw wait('Shipping is unknown. Choose one of the listed offers before sending.');
+        throw question(
+          'offer',
+          'Shipping is unclear. Which listed offer should I share? ' +
+            step.output.rows
+              .map((r, i) => i + 1 + '. ' + r.store + ' ' + r.currency + ' ' + r.price)
+              .join(' · '),
+        );
       return this.verify(step.output, step.index || 0, signal);
     }
     if (s.tool === 'send') {
@@ -413,7 +464,13 @@ class Agent {
         this.queue.save(j);
       }
       const url = source?.url;
-      if (!url) throw wait('No verified link available. Select a source before sending.');
+      if (!url && source?.sources?.length)
+        throw question(
+          'source',
+          'Which source should I share? ' +
+            source.sources.map((u, i) => i + 1 + '. ' + new URL(u).hostname).join(' · '),
+        );
+      if (!url) throw wait('I couldn’t find a verified link to send.');
       s.draft = publicUrl(url);
       if (!person || !p.discordKey || (saved && (person.id !== saved.id || person.name !== saved.name)))
         throw wait(

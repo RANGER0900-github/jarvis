@@ -5,13 +5,12 @@
 <title>Jarvis</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">
 <script defer src="orb.js"></script><link rel="stylesheet" href="setup.css"><script defer src="setup.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script><script defer src="hub.js"></script><link rel="stylesheet" href="hub.css">
-<link rel="stylesheet" href="jobs.css"><script defer src="jobs.js"></script></head>
+<link rel="stylesheet" href="conversation.css"><script defer src="conversation.js"></script></head>
 <body>
 <header>
   <div class="brand"><img src="/assets/jarvis.svg" width="32" alt="">Jarvis</div>
   <nav hidden>
     <button data-page="home"><i data-i="AudioLines"></i>Assistant</button>
-    <button data-page="jobs"><i data-i="ListChecks"></i>Tasks<b id="jobCount" hidden></b></button>
     <button data-page="activity"><i data-i="History"></i>Activity</button>
     <button data-page="workspace"><i data-i="Layers"></i>Workspace</button>
     <button data-page="connect"><i data-i="Blocks"></i>Connections</button>
@@ -63,6 +62,7 @@
         <button type="button" class="mutebtn" id="sound" title="Toggle spoken replies" aria-label="Toggle spoken replies"></button>
         <button class="talk" id="talk" aria-label="Start listening"></button>
       </form>
+      <div id="contextBar" hidden></div>
       <div class="row suggestions"><strong>Try a command</strong><button data-page="commands">View all <i data-i="ChevronRight"></i></button></div>
       <div class="shortcuts">
         <button data-query="Play Yellow by Coldplay on YouTube"><i data-i="CirclePlay"></i>Play on YouTube<i data-i="ArrowUpRight"></i></button>
@@ -79,40 +79,11 @@
       <div id="directory"></div>
     </div>
   </section>
-  <section id="jobs" hidden class="scroll">
-   <div class="jobPage">
-    <div class="row"><div><div class="jobsKicker">JARVIS &nbsp; / &nbsp; AUTOMATION</div><h2>Task Center</h2></div>
-     <button class="secondary" id="jobPreferences"><i data-i="SlidersHorizontal"></i>Connections &amp; limits</button>
-     <button class="secondary" id="stopAll" title="Ctrl + Alt + Shift + Escape"><i data-i="CircleStop"></i>Stop all</button></div>
-    <form id="jobForm"><textarea id="jobInput" maxlength="12000" rows="2" required placeholder="Research the PS5 price, then send the best link to Rick on Discord…" aria-label="Workflow instructions"></textarea>
-     <div class="row"><small id="jobHint">Use “then” for ordered steps and “meanwhile” for independent work.</small>
-     <button id="saveFlow" class="link" type="button">Save workflow</button>
-     <button class="primary" id="runFlow"><i data-i="Play"></i>Run task</button></div>
-    </form>
-    <div id="jobNotice" role="status"></div>
-    <div id="jobWarning"></div>
-    <div id="jobTools"><div id="jobTabs"></div><input type="search" id="jobSearch" aria-label="Filter tasks" placeholder="Find a task"></div>
-    <div id="jobList"></div>
-   </div>
-  </section>
-  <dialog id="jobConfig">
-   <div class="row"><h2>Connections &amp; limits</h2><button class="link" id="jobDismiss">Done</button></div>
-   <form id="jobOptions"><div class="jobGrid">
-    <label>Execution<select name="mode"><option value="auto">Auto · up to 4</option><option value="performance">Performance · 8</option><option value="balanced">Balanced · 3</option><option value="eco">Eco · 2</option><option value="sequential">Sequential · 1</option></select></label>
-    <label>Shopping region<select name="market"><option value="">Ask when needed</option><option value="IN">India · INR</option><option value="US">United States · USD</option><option value="CA">Canada · CAD</option><option value="GB">UK · GBP</option></select></label>
-    <label>PS5 edition<select name="edition"><option value="">Ask when needed</option><option value="digital">Digital</option><option value="disc">Disc</option><option value="pro">Pro</option></select></label>
-    <label>Model calls per job<input name="calls" type="number" min="1" max="100" required></label>
-    <label>Estimated tokens per job<input name="tokens" type="number" min="1000" max="500000" required></label>
-    <button class="primary">Save preferences</button></div></form>
-   <h3>Discord bot <small id="botState"></small></h3><p>Use your own bot and a consenting recipient’s user ID. Turn on messaging and cloud in Permissions. Messages come from the bot.</p>
-   <form id="botForm" class="row"><input type="password" aria-label="Bot token" name="key" autocomplete="off" placeholder="Discord bot token" required><button class="secondary">Connect</button><button id="removeBot" type="button" class="link">Disconnect</button></form>
-   <form id="contactForm" class="row"><input name="alias" placeholder="Contact alias" aria-label="Alias" maxlength="80" required><input name="id" aria-label="Discord user ID" placeholder="Discord user ID" required><button class="secondary">Verify &amp; add</button></form>
-   <div id="contactList"></div><p id="configNotice" role="status"></p>
-  </dialog>
   <section id="activity" class="scroll" hidden>
     <div class="content">
       <div class="row"><h2>Activity</h2><button id="clear" class="secondary"><i data-i="Trash2"></i>Clear recent</button></div>
-      <p>Recent activity clears when you quit. Manage saved workflows and task records in Tasks. Timers, reminders and notes stay on this PC.</p>
+      <p>Recent activity clears when you quit. Saved requests are stored locally when encryption is available. Timers, reminders and notes stay on this PC.</p>
+      <small id="storageNotice"></small><details id="localRequests" hidden><summary>Saved requests on this PC</summary><div id="archive"></div></details>
       <div id="saved"></div>
       <div id="recent"></div>
     </div>
@@ -161,6 +132,11 @@
     <div class="content">
       <div class="row"><h2>Connections</h2><button class="chip" id="routeToggle"><i data-i="Sparkles"></i>Auto</button></div>
       <p>Set up Gemini for voice and chat, then add other APIs or an installed agent.</p>
+      <details id="discordSettings" class="integration"><summary>Discord messaging</summary>   <h3>Discord bot <small id="botState"></small></h3><p>Use your own bot and a consenting recipient’s user ID. Turn on messaging and cloud in Permissions. Messages come from the bot.</p>
+   <form id="botForm" class="row"><input type="password" aria-label="Bot token" name="key" autocomplete="off" placeholder="Discord bot token" required><button class="secondary">Connect</button><button id="removeBot" type="button" class="link">Disconnect</button></form>
+   <form id="contactForm" class="row"><input name="alias" placeholder="Contact alias" aria-label="Alias" maxlength="80" required><input name="id" aria-label="Discord user ID" placeholder="Discord user ID" required><button class="secondary">Verify &amp; add</button></form>
+   <div id="contactList"></div><p id="configNotice" role="status"></p>
+</details>
       <div id="routeInfo"></div><div class="split">
         <div id="profiles"></div>
         <div class="card" id="editor"></div>
@@ -172,7 +148,12 @@
       <div class="row"><h2>Settings</h2><button id="quit" class="secondary"><i data-i="Power"></i>Quit Jarvis</button></div>
       <p id="kbd"></p>
       <div id="preferences"></div>
-      <p class="fine">Jarvis 4.2.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+      <details class="integration"><summary>Performance and usage limits</summary>   <form id="jobOptions"><div class="jobGrid">
+    <label>Execution<select name="mode"><option value="auto">Auto · up to 4</option><option value="performance">Performance · 8</option><option value="balanced">Balanced · 3</option><option value="eco">Eco · 2</option><option value="sequential">Sequential · 1</option></select></label>
+    <label>Model calls per job<input name="calls" type="number" min="1" max="100" required></label>
+    <label>Estimated tokens per job<input name="tokens" type="number" min="1000" max="500000" required></label>
+    <button class="primary">Save preferences</button></div></form></details>
+      <p class="fine">Jarvis 4.3.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
     </div>
   </section>
 </main>

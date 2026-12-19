@@ -108,7 +108,6 @@ Object.assign(defaults, {
   recovery: true,
   jobMode: 'auto',
   market: '',
-  edition: '',
   jobCalls: 12,
   jobTokens: 60000,
 });
@@ -275,6 +274,7 @@ function readSettings() {
     )
       throw Error('Invalid settings');
     Object.assign(settings, parsed);
+    delete settings.edition;
   } catch (e) {
     if (e.code !== 'ENOENT') {
       // Preserve damaged preferences before allowing any new write to the profile.
@@ -461,7 +461,6 @@ function menu() {
         checked: settings.miniPanel,
         click: () => updatePrefs({ miniPanel: !settings.miniPanel }),
       },
-      { label: 'Task Center', click: () => openPanel('jobs') },
       {
         label: 'Stop all tasks',
         click: () => {
@@ -878,17 +877,26 @@ function jobDone(j) {
   const failed = j.status !== 'completed';
   const completed = j.steps.filter((s) => s.status === 'completed');
   const problem = j.steps.find((s) => s.error && s.status !== 'completed');
+  const comparison = completed.find((s) => s.tool === 'shop')?.output;
   const text = failed
-    ? problem?.error || 'Review this task in Task Center.'
-    : j.steps.length === 1
-      ? completed[0].output.text
-      : (j.language === 'hinglish'
-          ? completed.length + ' steps poore ho gaye.'
-          : completed.length + ' steps completed.') +
-        ' ' +
-        (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
+    ? problem?.error || 'Tell me how you’d like to continue.'
+    : comparison && !completed.some((s) => s.receipt)
+      ? comparison.text
+      : j.steps.length === 1
+        ? completed[0].output.text
+        : (j.language === 'hinglish'
+            ? completed.length + ' steps poore ho gaye.'
+            : completed.length + ' steps completed.') +
+          ' ' +
+          (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
   const entry = {
-    title: failed ? 'Task needs attention' : j.steps.length === 1 ? j.steps[0].title : 'Task complete',
+    title: problem?.need
+      ? 'One question'
+      : failed
+        ? 'I need your help'
+        : j.steps.length === 1
+          ? j.steps[0].title
+          : 'Task complete',
     query: j.query,
     text,
     failed,
@@ -912,6 +920,10 @@ function jobDone(j) {
     view.phase !== 'listening'
   ) {
     shouldOverlay = true;
+    if (problem?.need) {
+      agent.queue.prompt = { id: j.id, step: problem.id, until: Date.now() + 90000 };
+      followPending = !!j.voice && settings.conversation;
+    }
     present({ ...entry, silent: settings.quietMedia && j.steps.some((s) => /youtube/i.test(s.title)) });
   } else {
     history.unshift({ ...entry, time: Date.now() });
@@ -919,6 +931,12 @@ function jobDone(j) {
     sync();
   }
   publishJobs();
+}
+function respondInPlace(text) {
+  if (!current && !approval && view.phase !== 'approval' && !speechId) {
+    shouldOverlay = !main.isFocused() || view.phase === 'listening';
+    present({ title: 'Jarvis', query: '', text });
+  } else send(main, 'jobNotice', text);
 }
 function jobControl(text) {
   if (!agent) return false;
@@ -931,9 +949,85 @@ function jobControl(text) {
     cancel();
     return true;
   }
-  if (/^(?:show |open )?(?:tasks|task center|task status|my jobs)$/i.test(t)) {
-    openPanel('jobs');
+  const dialogue = require('./dialogue');
+  if (/^(?:open|show)(?: the| my)? (?:last |latest )?(?:result|output)$/i.test(t)) {
+    for (const job of q.list()) {
+      const saved = job.steps.findLast((s) => s.output?.artifactId);
+      if (!saved) continue;
+      void agent
+        .control({ op: 'inspect', id: job.id, step: saved.id, compact: true })
+        .catch((e) => respondInPlace(e.message));
+      return true;
+    }
+    respondInPlace('I don’t have a saved result for this project yet.');
     return true;
+  }
+  if (/^(?:copy (?:the )?(?:draft|link)|refresh (?:the )?prices)$/i.test(t)) {
+    const copy = /^copy/i.test(t);
+    const candidates = q
+      .list()
+      .filter((j) => ['waiting', 'failed', 'paused'].includes(j.status) && !j.saved)
+      .flatMap((j) =>
+        j.steps
+          .filter((s) => (copy ? s.draft && !s.receipt : s.tool === 'shop' && s.output?.rows))
+          .map((s) => ({ s, j })),
+      );
+    if (candidates.length !== 1) throw Error('I need one matching request. Choose it below.');
+    const { s, j } = candidates[0];
+    if (copy) {
+      clipboard.writeText(s.draft);
+      respondInPlace('Link copied.');
+    } else
+      void agent
+        .control({ op: 'offer', id: j.id, step: s.id, index: 0, refresh: true, compact: true })
+        .then(() => q.control({ op: 'resume', id: j.id }))
+        .catch((e) => respondInPlace(e.message));
+    return true;
+  }
+  if (
+    /^(?:(?:show |open )?(?:tasks|task status|my jobs|progress)|what(?:'s| is) (?:running|happening)|what are you (?:doing|working on)|kya chal raha hai)$/i.test(
+      t,
+    )
+  ) {
+    respondInPlace(dialogue.summary(q));
+    return true;
+  }
+  if (dialogue.reply(q, t)) return true;
+  const revise = t.match(/^(?:change that to|change my request to|instead do|replace that with) (.+)$/i);
+  if (revise) {
+    const pending = q.list().filter((j) => !j.saved && ['paused', 'failed', 'waiting'].includes(j.status));
+    if (pending.length !== 1) throw Error('Select the request you want to change below.');
+    const id = pending[0].id;
+    q.control({ op: 'edit', id, text: revise[1] });
+    q.control({ op: 'resume', id });
+    return true;
+  }
+  const simple = t.match(/^(resume|continue|retry|pause|cancel)(?: (?:that|it|this)(?: request)?)?$/i);
+  if (
+    simple &&
+    !current &&
+    q.list().some((j) => !j.saved && !['completed', 'cancelled'].includes(j.status))
+  ) {
+    const matches = q
+      .list()
+      .filter(
+        (j) =>
+          !j.saved &&
+          (/^(resume|continue|retry)$/i.test(simple[1])
+            ? ['paused', 'failed', 'waiting']
+            : simple[1].toLowerCase() === 'pause'
+              ? ['queued', 'running']
+              : ['running', 'queued', 'waiting', 'paused', 'failed']
+          ).includes(j.status),
+      );
+    if (matches.length === 1) {
+      q.control({
+        op: /^(resume|continue|retry)$/i.test(simple[1]) ? 'resume' : simple[1].toLowerCase(),
+        id: matches[0].id,
+      });
+      return true;
+    }
+    if (matches.length > 1) throw Error('Several requests match. Tell me which one by name.');
   }
   const control =
     t.match(/^(pause|stop|cancel|resume|continue|retry) (?:the )?(.+?) (?:task|job|workflow)$/i) ||
@@ -958,10 +1052,7 @@ function jobControl(text) {
             j.steps.some((s) => s.tool === (key === 'shopping' ? 'shop' : key))
           : j.steps.some((s) => s.tool === 'send' && !s.committed)),
     );
-  const tellUser = (message) => {
-    openPanel('jobs');
-    send(main, 'jobNotice', message);
-  };
+  const tellUser = respondInPlace;
   if (matches.length !== 1) {
     tellUser('Choose the task you mean. No instructions changed.');
     return true;
@@ -976,7 +1067,7 @@ function jobControl(text) {
     return true;
   }
   if (!hold && j.steps.filter((s) => s.tool === 'send').length !== 1) {
-    tellUser('Choose a specific delivery to edit in Task Center.');
+    tellUser('Which delivery should I change?');
     return true;
   }
   q.stop(j, 'paused');
@@ -995,13 +1086,13 @@ function jobControl(text) {
     } else if (name && person && name.length <= 80) {
       const index = j.query.lastIndexOf(person.data.name);
       if (index < 0 || /[\n,;]/.test(name)) {
-        tellUser('Use Edit in Task Center to change the contact.');
+        tellUser('Tell me the new contact name or revise your request below.');
         return true;
       }
       const replacement = j.query.slice(0, index) + name + j.query.slice(index + person.data.name.length);
       const parsed = require('./planner').build(replacement, settings).steps;
       if (parsed[person.id]?.data.name !== name || parsed[delivery.id]?.tool !== 'send') {
-        tellUser('Use Edit in Task Center to change the contact.');
+        tellUser('Tell me the new contact name or revise your request below.');
         return true;
       }
       j.query = replacement;
@@ -1021,6 +1112,7 @@ function jobControl(text) {
 function startJobs() {
   const { Agent } = require('./agent');
   agent = new Agent({
+    locale: app.getSystemLocale(),
     settings,
     library,
     workspace,
@@ -1090,7 +1182,7 @@ async function submit(raw, voice = false, follow = false, editing = false) {
   if (voice) send(audio, 'reset');
   if (agent && !require('./tasks').hasSecret(query)) {
     try {
-      if (jobControl(query)) {
+      if (!editing && jobControl(query)) {
         if (view.phase === 'listening') idle();
         publishJobs();
         return;
@@ -1109,17 +1201,15 @@ async function submit(raw, voice = false, follow = false, editing = false) {
         }
         if (!current && !approval && view.phase !== 'approval') cancel();
         else if (view.phase === 'listening') idle();
-        agent.queue.submit(query, { follow });
+        agent.queue.submit(query, { follow, voice });
         return;
       }
       if (editing && agent.queue.busy) {
-        openPanel('jobs');
-        send(main, 'jobNotice', 'Pause running jobs before editing the active preview.');
+        respondInPlace('Pause running work before editing this preview.');
         return;
       }
     } catch (e) {
-      openPanel('jobs');
-      send(main, 'jobNotice', e.message);
+      respondInPlace(e.message);
       return;
     }
   }
@@ -1400,7 +1490,6 @@ async function handle(win, name, arg) {
   if (name === 'dashboard') return openPanel();
   if (name === 'dismissPanel' && view.phase === 'idle' && settings.setup && !locked)
     return updatePrefs({ miniPanel: false });
-  if (name === 'jobPanel') return openPanel('jobs');
   if (name === 'cancel' && view.job && agent) {
     const job = agent.queue.get(view.job);
     if (['queued', 'running'].includes(job.status)) agent.queue.stop(job, 'cancelled');
@@ -1454,14 +1543,14 @@ async function handle(win, name, arg) {
       if (!locked && settings.setup) setAccess(arg);
       return;
     case 'jobCopy': {
-      if (!agent || locked || !settings.setup) throw Error('Task Center unavailable.');
+      if (!agent || locked || !settings.setup) throw Error('Unlock Jarvis to continue.');
       const step = agent.queue.get(arg.id).steps[arg.step];
       if (!step?.draft || step.receipt) throw Error('No pending link.');
       clipboard.writeText(step.draft);
       return;
     }
     case 'jobs': {
-      if (!agent || locked || !settings.setup) throw Error('Task Center unavailable.');
+      if (!agent || locked || !settings.setup) throw Error('Unlock Jarvis to continue.');
       if (arg.op === 'stopAll') cancel();
       const data = await agent.control(arg);
       if (['options', 'discord'].includes(arg.op)) sync();

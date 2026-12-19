@@ -11,7 +11,6 @@ function render(view) {
   $('pill').dataset.phase = phase;
   $('pill').classList.toggle('large', !!view.large);
   $('pill').classList.toggle('follow', !!view.follow);
-  $('taskView').hidden = !view.job;
   const progress = view.progress;
   $('progress').hidden = !progress;
   if (progress) {
@@ -37,8 +36,7 @@ function render(view) {
         ' completed · ' +
         progress.jobs +
         ' active ' +
-        (progress.jobs === 1 ? 'job' : 'jobs') +
-        ' · View tasks ↗'
+        (progress.jobs === 1 ? 'request' : 'requests')
       : progress.count
         ? progress.count + ' of ' + progress.total + ' sources checked'
         : 'Step ' +
@@ -116,5 +114,3 @@ $('more').onclick = () => call('details');
 $('approve').onclick = () => call('approve', { id: approval, ok: true });
 $('decline').onclick = () => call('approve', { id: approval, ok: false });
 call('overlayReady');
-
-$('taskView').onclick = () => call('jobPanel');

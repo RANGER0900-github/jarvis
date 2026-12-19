@@ -7,7 +7,7 @@ const { _electron: electron } = require('playwright-core');
 
 if (process.env.JARVIS_ELECTRON_TEST === '1')
   test(
-    'Task Center runs and saves workflows, exports a PDF, handles incomplete shopping and restarts',
+    'Main assistant plans requests, exports PDF, handles natural replies in place and recovers after restart',
     { timeout: 75000 },
     async (t) => {
       const root = path.resolve(__dirname, '..'),
@@ -57,60 +57,72 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
         main.on('pageerror', (e) => errors.push(e.message));
         main.setDefaultTimeout(7000);
         await main.waitForFunction(() => typeof snapshot !== 'undefined' && snapshot?.prefs?.setup);
-        await main.click('nav [data-page=jobs]');
-        await main.waitForSelector('#jobInput');
+        await main.waitForSelector('#query');
+        assert.equal(
+          await main.locator('[data-page=jobs], #jobs, #jobInput, [name=edition], [name=market]').count(),
+          0,
+        );
         assert.equal(await main.evaluate(async () => (await call('jobs', { op: 'list' })).warning), '');
       }
+      const ask = async (text) => {
+        await main.fill('#query', text);
+        await main.press('#query', 'Enter');
+      };
+      const jobs = () => main.evaluate(async () => (await call('jobs', { op: 'list' })).jobs);
+      const poll = async (match) => {
+        for (let i = 0; i < 160; i++) {
+          if ((await jobs()).some(match)) return;
+          await main.waitForTimeout(60);
+        }
+        assert.fail(JSON.stringify(await jobs()).slice(0, 1100));
+      };
+      const state = (text, status) => poll((j) => j.query.includes(text) && j.status === status);
       await start();
-      await main.click('#jobPreferences');
+      await ask('Build a SIP calculator then export as PDF');
+      await state('SIP', 'completed');
+      const [j] = await jobs();
+      assert.equal(j.status, 'completed', JSON.stringify(j.steps).slice(0, 1100));
+      assert.match(fs.readFileSync(j.steps[1].output.detail).subarray(0, 5).toString(), /^%PDF-/);
+      await main.waitForSelector('#contextBar [data-action=inspect]');
+      await shot('assistant');
+      await ask('Find the best price in India then send the link to Robin on Discord');
+      await state('best price', 'waiting');
+      await main.waitForSelector('#contextBar [data-action=edit]');
+      await main.waitForFunction(() =>
+        document.querySelector('#sub').textContent.includes('product or model'),
+      );
+      await shot('followup');
+      await ask('wireless headphones');
+      await poll((j) => j.steps[0].product === 'wireless headphones');
+      await state('best price', 'waiting');
+      assert.equal((await jobs()).length, 2);
+      await ask('Pause the price task');
+      await state('best price', 'paused');
+      await ask('Resume');
+      await state('best price', 'waiting');
+      await main.click('nav [data-page=connect]');
+      await main.click('#discordSettings summary');
+      await main.waitForSelector('#botForm input');
+      await main.click('nav [data-page=settings]');
+      await main.click('.integration:has(#jobOptions) summary');
       await main.selectOption('#jobOptions [name=mode]', 'balanced');
       await main.click('#jobOptions button');
       await main.waitForFunction(() => snapshot.prefs.jobMode === 'balanced');
-      await shot('config');
-      await main.click('#jobDismiss');
-      await main.fill('#jobInput', 'Build a SIP calculator then export as PDF');
-      await main.click('#runFlow');
-      await main.waitForFunction(() => document.querySelector('.jobBadge:is(.completed,.waiting,.failed)'));
-      const jobs = () => main.evaluate(async () => (await call('jobs', { op: 'list' })).jobs);
-      const [j] = await jobs();
-      assert.equal(j.status, 'completed', JSON.stringify(j.steps));
-      assert.match(fs.readFileSync(j.steps[1].output.detail).subarray(0, 5).toString(), /^%PDF-/);
-      await main.fill('#jobInput', 'Set a timer for 15 minutes then play Yellow on YouTube');
-      await main.click('#saveFlow');
-      await main.waitForSelector('.jobBadge.paused');
-      await main.click('nav [data-page=home]');
-      await main.fill(
-        '#query',
-        'Research the best PS5 price, then send the link to Rick Johnson on Discord, then close everything',
-      );
-      await main.press('#query', 'Enter');
-      await main.click('nav [data-page=jobs]');
-      await main.waitForSelector('.jobBadge.waiting');
-      assert.match(await main.innerText('#jobList'), /shopping country/);
-      await shot('tasks');
-      await main.evaluate(() => call('request', 'pause the PS5 task'));
-      await main.waitForFunction(
-        async () =>
-          (await call('jobs', { op: 'list' })).jobs.find((j) => j.query.includes('PS5')).status === 'paused',
-      );
-      await main.evaluate(() => call('request', 'resume the PS5 task'));
-      await main.waitForSelector('.jobBadge.waiting');
-      assert.equal((await jobs()).length, 3);
       await app.close();
       app = null;
       await start();
-      await main.waitForSelector('.jobBadge.completed');
-      assert.equal((await jobs()).length, 3);
-      await main.click('#stopAll');
-      await main.waitForSelector('.jobBadge.cancelled');
-      assert.equal((await jobs()).filter((j) => j.saved && j.status === 'paused').length, 1);
-      await main.fill('#jobInput', 'create file example.txt containing a test');
-      await main.click('#runFlow');
+      assert.equal((await jobs()).length, 2);
+      await main.waitForSelector('#contextBar [data-action=cancel]');
+      await main.click('#contextBar [data-action=cancel]');
+      await state('best price', 'cancelled');
+      await ask('create file example.txt containing a test');
       const pill = app.windows().find((p) => p.url().endsWith('overlay.html'));
       await pill.waitForSelector('#decline', { timeout: 10000 });
       await pill.click('#decline');
-      await main.waitForSelector('.jobBadge.failed');
-      assert.equal((await jobs()).find((j) => j.query.includes('example.txt')).steps[0].committed, undefined);
+      await main.waitForFunction(() => view.text === 'Cancelled.');
+      await main.click('nav [data-page=activity]');
+      await main.click('#localRequests summary');
+      await main.waitForSelector('#archive [data-action=inspect]');
       assert.deepEqual(errors, []);
     },
   );

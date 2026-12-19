@@ -25,12 +25,32 @@ const close =
 const opener =
   /^(?:open|start|launch) (?:google )?(chrome|edge|browser)$|^(chrome|edge|browser) (?:kholo|open karo)$/i;
 const sep =
-  /(?:[,;]\s*|\s+)(?:(and (?:then|at the end|meanwhile|also)|and|then|after that|finally|meanwhile|in parallel|at the end|aur phir|phir|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:open|launch|research|compare|find|look up|search|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+  /(?:[,;]\s*|\s+)(?:(and (?:then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+function normalizeModel(text) {
+  // Join dictated initials with a spoken model number only in a product query.
+  const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  return text.replace(
+    /\b((?:[a-z] ){2,4})(zero|one|two|three|four|five|six|seven|eight|nine|\d+)\b/gi,
+    (_, prefix, n) =>
+      prefix.replaceAll(' ', '').toUpperCase() +
+      (digits.indexOf(n.toLowerCase()) < 0 ? n : digits.indexOf(n.toLowerCase())),
+  );
+}
+function priceRequest(text) {
+  return (
+    /\b(?:prices?|deals?|cheapest|sasta|daam|costs?)\b/i.test(text) &&
+    /^(?:research|search|find|compare|check|look up|show me|what(?:'s| is)|how much|best|lowest|cheapest|mujhe)\b|\b(?:best price|price dhoondo|daam batao|ka price)\b/i.test(
+      text,
+    ) &&
+    !/\b(?:cost of living|why|history|historical|trend|forecast|prediction|index|inflation|stock prices?|share prices?|vs|versus|how to|meaning|explain|difference)\b/i.test(
+      text,
+    )
+  );
+}
 function parts(q) {
   if (literal.test(q)) return [{ text: q }];
   // Offline dictation often omits punctuation between spoken clauses.
   q = q
-    .replace(/\b(p\s*s|play\s*station)\s*(?:five|5)\b/gi, 'PS5')
     .replace(/^(open (?:google )?(?:chrome|edge|browser)) (?=research |search for |find the )/i, '$1 then ')
     .replace(
       /\b(price|prices|link|results?) (?=(?:send|share) (?:the |it |this ).+?\bdiscord\b)/gi,
@@ -47,7 +67,7 @@ function parts(q) {
     if (!before || literal.test(before) || (before.match(/["“”]/g) || []).length % 2) continue;
     result.push({ text: before, parallel });
     pos = m.index + m[0].length;
-    parallel = /meanwhile|parallel|saath mein|also/i.test(m[1] || '');
+    parallel = /meanwhile|parallel|saath mein|also|same time|while you/i.test(m[1] || '');
   }
   result.push({ text: q.slice(pos).trim(), parallel });
   return result;
@@ -56,7 +76,7 @@ function clean(q) {
   return q
     .trim()
     .replace(/^(?:hey )?jarvis[, ]+/i, '')
-    .replace(/^(?:please |then |at the end |finally |meanwhile )+/i, '')
+    .replace(/^(?:(?:can|could|would) you (?:please )?|please |then |at the end |finally |meanwhile )+/i, '')
     .trim();
 }
 function recipient(text) {
@@ -73,6 +93,7 @@ function isMulti(raw) {
   const q = clean(raw);
   if (literal.test(q)) return false;
   return (
+    priceRequest(q) ||
     opener.test(q) ||
     close.test(q) ||
     /^(?:find|search for|look up) (?:the )?(?:best|cheapest|lowest) .*(?:price|deal)\b/i.test(q) ||
@@ -182,9 +203,10 @@ function build(raw, settings = {}) {
     }
     if (
       !literal.test(t) &&
-      /\b(?:research|search (?:for )?(?:the )?(?:best|cheapest|lowest)|find (?:the )?(?:best|cheapest|lowest|current|latest)|best price|price dhoondo|look up)\b/i.test(
-        t,
-      )
+      (priceRequest(t) ||
+        /\b(?:research|search (?:for )?(?:the )?(?:best|cheapest|lowest)|find (?:the )?(?:best|cheapest|lowest|current|latest)|best price|price dhoondo|look up)\b/i.test(
+          t,
+        ))
     ) {
       price = undefined;
       const query = t
@@ -200,11 +222,8 @@ function build(raw, settings = {}) {
         add('clarify', 'Separate the public query', { reason: 'Enter the research topic separately.' });
         continue;
       }
-      if (
-        /\b(?:prices?|cheapest|deals?|sasta)\b/i.test(query) &&
-        /\b(?:best|lowest|cheapest|sasta|buy|deal|ps ?5)\b/i.test(query)
-      ) {
-        price = add('shop', 'Compare available offers', { query, launch });
+      if (priceRequest(t)) {
+        price = add('shop', 'Compare available offers', { query: normalizeModel(query), launch });
         source = add('verify', 'Recheck product and price', { price });
       } else
         source = add('research', 'Research public sources', {
@@ -240,7 +259,12 @@ function build(raw, settings = {}) {
       ['model', 'hint', 'end', 'reset', 'mute', 'panel'].includes(item.scope) ||
       item.action?.op === 'project'
     ) {
-      add('clarify', 'Unsupported step', { reason: 'Revise this step in Task Center. ' + t.slice(0, 100) });
+      add('clarify', 'Unsupported step', {
+        reason:
+          'I couldn’t interpret “' +
+          t.slice(0, 100) +
+          '”. Say “change that to” and give me the revised request.',
+      });
       continue;
     }
     if (

@@ -106,6 +106,24 @@ class Scheduler {
     this.store = store;
     for (const j of store?.list() || []) {
       recover(j, this.settings.recovery !== false);
+      // Old pending product requests must be rechecked with the current
+      // matching rules. Preserve every confirmed or uncertain delivery.
+      if (!finished(j) && !j.steps.some((s) => s.tool === 'send' && s.committed)) {
+        for (const s of j.steps.filter((x) => x.tool === 'shop')) {
+          if (s.output?.opts && Object.hasOwn(s.output.opts, 'edition')) {
+            delete s.output;
+            delete s.index;
+            for (const x of j.steps.filter((x) => x === s || x.data.price === s.id)) {
+              delete x.output;
+              delete x.draft;
+              x.status = 'waiting';
+              x.error = 'Resume to check current prices.';
+            }
+            j.status = 'paused';
+          } else if (s.status === 'waiting' && s.error?.includes('→ Connections'))
+            s.error = 'Resume to check current prices.';
+        }
+      }
       this.jobs.set(j.id, j);
     }
     if (store?.unreadable) this.warning = 'Some encrypted jobs could not be read on this device.';
@@ -143,6 +161,7 @@ class Scheduler {
     if (opts.saved) j.status = 'paused';
     j.saved = !!opts.saved;
     j.follow = !!opts.follow;
+    j.voice = !!opts.voice;
     j.temporary = !this.store;
     this.jobs.set(j.id, j);
     this.save(j);
@@ -236,6 +255,8 @@ class Scheduler {
     s.status = 'running';
     j.status = 'running';
     delete s.error;
+    delete s.need;
+    delete s.choices;
     delete s.stage;
     this.save(j);
     const check = () => {
@@ -324,6 +345,10 @@ class Scheduler {
       }
     } catch (e) {
       if (e.rejected) delete s.committed;
+      if (e.need && !signal.aborted && !s.committed) {
+        s.need = e.need;
+        s.choices = e.choices || [];
+      }
       s.status = s.committed ? 'uncertain' : signal.aborted ? 'queued' : e.waiting ? 'waiting' : 'failed';
       s.error =
         s.status === 'uncertain'

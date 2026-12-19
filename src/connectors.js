@@ -13,41 +13,69 @@ const markets = {
   CA: ['CAD', 'Canada', 'amazon.ca bestbuy.ca walmart.ca gamestop.ca staples.ca'],
   GB: ['GBP', 'UK', 'amazon.co.uk currys.co.uk argos.co.uk game.co.uk direct.playstation.com'],
 };
-const editionName = { digital: 'Digital', disc: 'Disc', pro: 'Pro', slim: 'Slim' };
-function shopping(query, settings) {
-  const market =
-    Object.keys(markets).find((k) =>
-      new RegExp('\\b(' + markets[k][0] + '|' + markets[k][1] + ')\\b', 'i').test(query),
-    ) || settings.market;
-  if (!Object.hasOwn(markets, market))
-    throw wait('Choose your shopping country in Tasks → Connections, then resume.');
-  const ps = /\b(?:ps|playstation) ?5\b/i.test(query);
-  const edition = ps
-    ? query
-        .match(/\b(pro|digital|disc|disk)\b/i)?.[1]
-        .toLowerCase()
-        .replace('disk', 'disc') || settings.edition
-    : '';
-  if (ps && !Object.hasOwn(editionName, edition))
-    throw wait('Choose PS5 Digital, Disc or Pro in Tasks → Connections, then resume.');
-  const words = query
+const aliases = {
+  IN: /\b(?:india|bharat|inr|rupees?|rs\.?)\b|₹/i,
+  US: /\b(?:usa|united states|usd|us dollars?)\b|\bUS\b|US\$/i,
+  CA: /\b(?:canada|cad|canadian dollars?)\b|CA?\$/i,
+  GB: /\b(?:uk|britain|united kingdom|gbp)\b|£/i,
+};
+function marketFor(text) {
+  return Object.keys(aliases).find((k) => aliases[k].test(text));
+}
+function marketFromLocale(locale) {
+  try {
+    const country = new Intl.Locale(locale).region;
+    return Object.hasOwn(markets, country) ? country : '';
+  } catch {
+    return '';
+  }
+}
+function tokens(text) {
+  return text
     .toLowerCase()
-    .replace(
-      /\b(best|lowest|cheapest|for|the|in|a|price[s]?|deals?|of|india|usa|uk|canada|inr|usd|gbp|cad|link|new|buy|ka|sasta)\b/g,
-      ' ',
-    )
+    .replace(/(\d)\s+(gb|mb|tb|hz|mm|cm|inch|kg)\b/g, '$1$2')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (!words.length) throw wait('Specify the exact product.');
-  return {
-    ps,
-    edition,
-    market,
-    words,
-    slim: /\bslim\b/i.test(query),
-    query:
-      query + ' ' + (edition ? editionName[edition] + ' console ' : '') + markets[market][1] + ' in stock',
-  };
+}
+function shopping(query, settings = {}) {
+  const market = marketFor(query) || settings.market || marketFromLocale(settings.locale);
+  if (!Object.hasOwn(markets, market))
+    throw Object.assign(wait('Which country should I check? Say India, Canada, the US or the UK.'), {
+      need: 'market',
+    });
+  const product = query
+    .replace(/what['’]s/gi, ' ')
+    .replace(/https:\/\/\S+/g, ' ')
+    .replace(aliases[market], ' ')
+    .replace(
+      /\b(?:best|lowest|cheapest|for|the|in|a|an|prices?|deals?|of|link|online|new|buy|ka|ki|ke|liye|sasta|sabse|daam|compare|check|current|latest|available|on|today|me|show|find|get|please|mujhe|batao|dikhao|dhoondo|karo|costs?|what|is|how much|does)\b/gi,
+      ' ',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = tokens(product);
+  if (!words.length)
+    throw Object.assign(wait('Which product or model should I look up?'), { need: 'product' });
+  return { market, words, query: query + (marketFor(query) ? '' : ' ' + markets[market][1]) + ' in stock' };
+}
+// Compare like models only. A model number cannot match the beginning of another number.
+// Product type words are allowed when the user explicitly asks for them.
+const extra =
+  /^(?:accessory|cover|stand|headset|case|skin|charger|replacement|protector|adapter|sleeve|cable|mount|strap|bundle|controller)$/;
+function matchesProduct(name, opts) {
+  const words = tokens(name);
+  const requested = opts.words;
+  const matches = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a + 's' === b || b + 's' === a));
+  if (!requested.every((w) => words.some((x) => matches(w, x)))) return false;
+  if (words.some((w) => extra.test(w.replace(/s$/, '')) && !requested.some((x) => matches(x, w))))
+    return false;
+  return !/\b(?:compatible with|designed for|fits)\b/i.test(name) || requested.some((w) => extra.test(w));
+}
+function identity(row) {
+  // GTIN or a normalized title including the actual model, size and variant.
+  return row.gtin || tokens(row.name).sort().join(' ');
 }
 function retailer(url, opts) {
   const host = new URL(publicUrl(url)).hostname;
@@ -69,30 +97,11 @@ function offers(file, opts) {
     for (const obj of list(data).flatMap((x) => x?.['@graph'] || x)) {
       if (!list(obj?.['@type']).includes('Product')) continue;
       const name = String(obj.name || '').slice(0, 200);
-      if (
-        !name ||
-        hasSecret(name) ||
-        /\b(?:refurbished|pre.?owned|used|renewed|bundle|accessory|cover|stand|headset|case|skin|charger|replacement|controller only)\b/i.test(
-          name,
-        )
-      )
+      if (!name || hasSecret(name) || /\b(?:refurbished|pre.?owned|used|renewed|parts only)\b/i.test(name))
         continue;
-      if (opts.ps) {
-        if (
-          !/\b(?:ps|playstation) ?5\b/i.test(name) ||
-          !/\bconsole\b/i.test(name) ||
-          (opts.slim && !/\bslim\b/i.test(name))
-        )
-          continue;
-        const match = /\bpro\b/i.test(name)
-          ? 'pro'
-          : /\bdigital\b/i.test(name)
-            ? 'digital'
-            : /\b(?:disc|disk|standard)\b/i.test(name)
-              ? 'disc'
-              : '';
-        if (!match || match !== opts.edition) continue;
-      } else if (!opts.words.every((w) => name.toLowerCase().includes(w))) continue;
+      if (!matchesProduct(name, opts)) continue;
+      const code = String(obj.gtin || obj.gtin13 || obj.gtin14 || obj.gtin12 || obj.gtin8 || '');
+      const gtin = /^\d{8}$|^\d{12,14}$/.test(code) ? code.padStart(14, '0') : '';
       for (const offer of list(obj.offers)) {
         if (
           !offer ||
@@ -122,6 +131,7 @@ function offers(file, opts) {
             : null;
         rows.push({
           name,
+          gtin,
           store,
           url: file.url,
           price: +offer.price,
@@ -180,14 +190,42 @@ async function compare(opts, ctx, search = discover, load = publicFile) {
       }
     }),
   );
-  const allShipping = candidates.every((x) => x.shipping !== null);
+  const groups = new Map();
+  for (const row of candidates) {
+    const id = identity(row);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(row);
+  }
+  const matches = [...groups.values()].filter(
+    (rows) =>
+      (!opts.variant || identity(rows[0]) === opts.variant) && new Set(rows.map((x) => x.store)).size >= 2,
+  );
+  if (matches.length > 1)
+    throw Object.assign(
+      wait(
+        'Which model did you mean? ' +
+          matches
+            .slice(0, 3)
+            .map((g, i) => i + 1 + '. ' + g[0].name)
+            .join(' · '),
+      ),
+      {
+        need: 'variant',
+        choices: matches.slice(0, 3).map((g) => ({ label: g[0].name, key: identity(g[0]) })),
+      },
+    );
+  const group = matches[0] || [];
+  const allShipping = group.every((x) => x.shipping !== null);
   const total = (x) => x.price + (allShipping ? x.shipping : 0);
-  const rows = candidates
+  const rows = group
     .sort((a, b) => total(a) - total(b))
     .filter((r, i, all) => i === all.findIndex((x) => x.store === r.store));
   if (rows.length < 2)
-    throw wait(
-      'Fewer than two matching stores with verified prices and stock. Check your region or add direct retailer URLs to the research step.',
+    throw Object.assign(
+      wait(
+        'I couldn’t verify the same product at two stores. Say “look for” followed by a more specific model, or ask me to retry.',
+      ),
+      { need: 'product', insufficient: true },
     );
   return {
     rows,
@@ -209,7 +247,7 @@ async function verify(result, index, signal, load = publicFile) {
   const o = fresh[0];
   if (
     fresh.length !== 1 ||
-    ['url', 'name', 'seller', 'price', 'shipping', 'currency'].some((k) => o[k] !== selected[k])
+    ['url', 'name', 'gtin', 'seller', 'price', 'shipping', 'currency'].some((k) => o[k] !== selected[k])
   )
     throw wait('Product, stock or price changed. Refresh the comparison before sending.');
   return { url: o.url, text: 'Rechecked ' + describe(o), offer: o };
@@ -280,4 +318,4 @@ class Discord {
     };
   }
 }
-module.exports = { Discord, shopping, compare, verify, markets, offers };
+module.exports = { marketFor, marketFromLocale, Discord, shopping, compare, verify, markets, offers };

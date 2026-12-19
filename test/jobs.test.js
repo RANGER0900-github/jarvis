@@ -18,7 +18,6 @@ const settings = {
   access: 'full',
   jobMode: 'performance',
   market: 'IN',
-  edition: 'digital',
   browser: true,
   cloud: true,
   messaging: true,
@@ -305,8 +304,8 @@ const fakeSearch = async () => urls,
   load = async (url) => page(url);
 test('retail validation checks product, store, edition, shipping, stock, currency and a fresh price', async () => {
   assert.throws(() => shopping('PS5', {}));
-  assert.throws(() => shopping('PS5', { market: 'IN' }));
-  const opts = shopping('PS5 best price', settings);
+  assert.deepEqual(shopping('PS5', { market: 'IN' }).words, ['ps5']);
+  const opts = shopping('PS5 Digital best price', settings);
   for (const file of [
     page(urls[0], { availability: 'OutOfStock' }),
     page(urls[0], { priceCurrency: 'CAD' }),
@@ -324,7 +323,7 @@ test('retail validation checks product, store, edition, shipping, stock, currenc
   );
   await assert.rejects(
     compare(opts, { signal, stage() {} }, async () => [urls[0]], load),
-    /two matching/,
+    /two stores/,
   );
 });
 const user = { id: '12345678901234567', name: 'rick', alias: 'Rick Johnson' };
@@ -540,4 +539,106 @@ test('offline dictation without punctuation and unhandled conditions cannot trig
   await idle(q);
   assert.equal(j.status, 'waiting');
   assert.equal(calls, 0);
+});
+
+test('product matching works across categories, locales, currencies and model numbers with no product preset', () => {
+  for (const [query, name] of [
+    ['Find the best price for wireless headphones', 'Arc Wireless Headphones'],
+    ['What is the price of a 2 TB SSD in India', 'Violet 2TB SSD'],
+    ['Compare prices for an oven X7', 'Wisp Oven X7'],
+    ['phone case ka best price', 'Lotus Phone Case'],
+    ['check the price for a laptop stand', 'Vela Laptop Stand'],
+  ]) {
+    const options = shopping(query, { locale: 'en-IN' });
+    assert.equal(options.market, 'IN');
+    assert.equal(offers(page(urls[0], {}, name), options).length, 1, query);
+  }
+  assert.equal(shopping('lowest price for a camera in Canada', { locale: 'en-US' }).market, 'CA');
+  assert.equal(shopping('best price for a camera in INR', { locale: 'en-GB' }).market, 'IN');
+  assert.equal(shopping('best price for a camera', { locale: 'en-GB' }).market, 'GB');
+  const v = shopping('X7 price', { market: 'IN' });
+  assert.equal(offers(page(urls[0], {}, 'Oven X70'), v).length, 0);
+  assert.equal(offers(page(urls[0], {}, 'X7 Cover'), v).length, 0);
+});
+test('different variants are not compared, and real search results supply the choices', async () => {
+  const opts = shopping('best price for a camera in India');
+  const addresses = [...urls, ...urls.map((u) => u + '-alternative')];
+  const fetch = async (u) => page(u, {}, u.endsWith('-alternative') ? 'Vela Camera 2' : 'Vela Camera 1');
+  await assert.rejects(
+    compare(opts, { signal, stage() {} }, async () => [addresses[0], addresses[3]], fetch),
+    /two stores/,
+  );
+  let choices;
+  await assert.rejects(
+    compare(opts, { signal, stage() {} }, async () => addresses, fetch),
+    (e) => {
+      assert.equal(e.need, 'variant');
+      choices = e.choices;
+      return true;
+    },
+  );
+  assert.equal(choices.length, 2);
+  const selected = await compare(
+    { ...opts, variant: choices[1].key },
+    { signal, stage() {} },
+    async () => addresses,
+    fetch,
+  );
+  assert.ok(selected.rows.every((r) => r.name === choices[1].label));
+});
+test('conversation answers the current question only and continues without repeating finished steps', async () => {
+  const { question, reply } = require('../src/dialogue');
+  const q = new Scheduler({
+    settings,
+    run: async (j, s) => {
+      if (s.tool === 'shop' && !s.market) throw question('market', 'Where?');
+      if (s.tool === 'shop' && !s.variant)
+        throw question('variant', 'Which one?', [
+          { key: 'a', label: 'Sky blue' },
+          { key: 'b', label: 'Cloud gray' },
+        ]);
+      return ok;
+    },
+  });
+  const j = q.submit('Could you open Edge and find the best price for a travel bag');
+  await idle(q);
+  assert.equal(j.status, 'waiting');
+  assert.equal(reply(q, 'Set a timer for 10 minutes'), false);
+  assert.equal(reply(q, 'In Canada'), true);
+  await idle(q);
+  assert.equal(j.steps[1].market, 'CA');
+  assert.equal(reply(q, 'Use the second one'), true);
+  await idle(q);
+  assert.equal(j.status, 'completed');
+  assert.equal(j.steps[1].variant, 'b');
+  assert.equal(j.steps[0].attempts, 1);
+  assert.equal(reply(q, 'Canada'), false);
+});
+test('an unrelated request or stale conversation never becomes search input', async () => {
+  const { question, reply } = require('../src/dialogue');
+  const q = new Scheduler({
+    settings,
+    run: async () => {
+      throw question('product', 'Which product?');
+    },
+  });
+  const j = q.submit('Find the best price');
+  await idle(q);
+  for (const t of [
+    'play music',
+    'take a note hello',
+    'Set a timer',
+    'pause',
+    'read my screen',
+    'what is 2 plus 2',
+    'send the link to Robin on Discord',
+    'open chrome',
+    'my password is private',
+  ]) {
+    q.prompt = { id: j.id, step: 0, until: Date.now() + 30000 };
+    assert.equal(reply(q, t), false, t);
+  }
+  q.prompt = { id: j.id, step: 0, until: Date.now() - 10 };
+  assert.equal(reply(q, 'running shoes'), false);
+  assert.equal(j.steps[0].product, undefined);
 });

@@ -8,7 +8,7 @@ const safe = (value) =>
   );
 const icon = (name) => '<svg aria-hidden="true"><use href="icons.svg#' + name + '"/></svg>';
 const systemMotion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-const panels = ['home', 'jobs', 'commands', 'settings', 'activity', 'connect', 'workspace', 'setup'];
+const panels = ['home', 'commands', 'settings', 'activity', 'connect', 'workspace', 'setup'];
 const orb = new Orb($('orb')),
   intro = new Orb($('intro'));
 let snapshot,
@@ -305,7 +305,7 @@ function go(id) {
   if (page === 'workspace') void loadWorkspace();
   if (page === 'connect') editor(snapshot.geminiReady ? snapshot.prefs.provider : 'gemini');
   if (page === 'settings') preferences();
-  if (page === 'jobs') window.refreshJobs?.();
+  if (['home', 'settings', 'connect', 'activity'].includes(page)) window.refreshConversation?.();
   if (page === 'activity') activity();
   if (page === 'commands') directory();
   if (page === 'home') waves();
@@ -1010,7 +1010,7 @@ $('ask').onsubmit = async (e) => {
   if (!prompt) return startListening();
   $('query').value = '';
   talkButton();
-  await call('request', prompt);
+  await (window.submitRevision?.(prompt) || call('request', prompt));
 };
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
