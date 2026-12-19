@@ -1,0 +1,292 @@
+'use strict';
+// Tools are selected from user clauses only. Never turn a model reply, page,
+// contact name or imported document into executable instructions.
+const { plan } = require('./router');
+const { hasSecret } = require('./tasks');
+const { randomUUID } = require('node:crypto');
+const registry = {
+  launch: ['browser'],
+  research: ['research', 'projectTools'],
+  shop: ['research', 'projectTools'],
+  verify: ['research'],
+  recipient: [],
+  send: ['messaging', 'cloud'],
+  cleanup: ['browser'],
+  command: [],
+  ask: [],
+  clarify: [],
+  download: ['downloads', 'research', 'projectTools', 'files'],
+};
+const literal =
+  /^(?:type|dictate|take a note|save a note|write a note|remind me|remember|write code in|create file|ask (?:codex|hermes|gemini|nvidia))\b/i;
+const share = /\b(?:send|share|dm|message|forward|bhej(?:o| do|na))\b/i;
+const close =
+  /^(?:close (?:everything|all(?: (?:the )?(?:windows|tabs|apps))?|it|chrome|the browser)|sab (?:kuch )?band (?:kar do|karo))[.!]?$/i;
+const opener =
+  /^(?:open|start|launch) (?:google )?(chrome|edge|browser)$|^(chrome|edge|browser) (?:kholo|open karo)$/i;
+const sep =
+  /(?:[,;]\s*|\s+)(?:(and (?:then|at the end|meanwhile|also)|and|then|after that|finally|meanwhile|in parallel|at the end|aur phir|phir|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:open|launch|research|compare|find|look up|search|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+function parts(q) {
+  if (literal.test(q)) return [{ text: q }];
+  // Offline dictation often omits punctuation between spoken clauses.
+  q = q
+    .replace(/\b(p\s*s|play\s*station)\s*(?:five|5)\b/gi, 'PS5')
+    .replace(/^(open (?:google )?(?:chrome|edge|browser)) (?=research |search for |find the )/i, '$1 then ')
+    .replace(
+      /\b(price|prices|link|results?) (?=(?:send|share) (?:the |it |this ).+?\bdiscord\b)/gi,
+      '$1 then ',
+    )
+    .replace(/\bdiscord (?=close everything\b)/gi, 'discord then ')
+    .replace(/\bdiscord,\s+(?=only if )/gi, 'discord ');
+  const result = [];
+  let pos = 0,
+    parallel = false;
+  for (const m of q.matchAll(sep)) {
+    if (!m.index || (!m[1] && !/[,;]/.test(m[0]))) continue;
+    const before = q.slice(pos, m.index).trim();
+    if (!before || literal.test(before) || (before.match(/["“”]/g) || []).length % 2) continue;
+    result.push({ text: before, parallel });
+    pos = m.index + m[0].length;
+    parallel = /meanwhile|parallel|saath mein|also/i.test(m[1] || '');
+  }
+  result.push({ text: q.slice(pos).trim(), parallel });
+  return result;
+}
+function clean(q) {
+  return q
+    .trim()
+    .replace(/^(?:hey )?jarvis[, ]+/i, '')
+    .replace(/^(?:please |then |at the end |finally |meanwhile )+/i, '')
+    .trim();
+}
+function recipient(text) {
+  const m =
+    text.match(/\bto (?:my (?:friend |contact )?)?(.+?) (?:in|on|via|using) discord\b/i) ||
+    text.match(/\b(?:in|on|via) discord to (?:my friend )?(.+)$/i) ||
+    text.match(/^(?:discord (?:par|pe) )?(.+?) ko (?:discord|link|bhej)/i);
+  return (m?.[1] || '')
+    .replace(/[.!?,]+$/, '')
+    .trim()
+    .slice(0, 80);
+}
+function isMulti(raw) {
+  const q = clean(raw);
+  if (literal.test(q)) return false;
+  return (
+    opener.test(q) ||
+    close.test(q) ||
+    /^(?:find|search for|look up) (?:the )?(?:best|cheapest|lowest) .*(?:price|deal)\b/i.test(q) ||
+    /^(?:download https:|(?:deep )?research\b|(?:run workflow|workflow)\b)/i.test(q) ||
+    (share.test(q) && /\bdiscord\b/i.test(q)) ||
+    parts(q).length > 1
+  );
+}
+function build(raw, settings = {}) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 12000 || hasSecret(raw))
+    throw Error('Enter a task without credentials, up to 12,000 characters.');
+  const q = clean(raw).replace(/^(?:run )?workflow[: ]+/i, '');
+  const steps = [];
+  let tail = [],
+    source,
+    launch,
+    price,
+    group = 0;
+  const add = (tool, title, data = {}, deps = tail) => {
+    if (steps.length >= 1024) throw Error('Split the request into smaller workflows.');
+    const id = steps.length;
+    steps.push({ id, tool, title, data, deps: [...new Set(deps)], status: 'queued', group });
+    tail = [id];
+    return id;
+  };
+  const clauses = parts(q);
+  for (const part of clauses) {
+    let t = clean(part.text)
+      .replace(/[,;]+$/, '')
+      .trim();
+    if (part.parallel) {
+      tail = [];
+      group++;
+      launch = undefined;
+      source = undefined;
+      price = undefined;
+    }
+    const open = t.match(opener);
+    if (!literal.test(t) && share.test(t) && /discord/i.test(t)) {
+      // If splitting missed a boundary, never send a mixed instruction to search.
+      const condition = t.match(
+        /\b(?:(?:only )?if (?:the )?(?:(?:price|total|it) (?:is )?)?)?(?:under|below|less than)\s*(₹|£|\$|rs\.?|inr|usd|gbp|cad)?\s*([\d,]+(?:\.\d{1,2})?)\s*[.!]?$/i,
+      );
+      const limit = condition ? Number(condition[2].replaceAll(',', '')) : undefined;
+      const request = condition ? t.slice(0, condition.index).trim() : t;
+      const name = recipient(request);
+      const currency = condition?.[1]
+        ?.toUpperCase()
+        .replace(/^(₹|RS\.?)$/, 'INR')
+        .replace('£', 'GBP');
+      if (
+        source === undefined ||
+        !name ||
+        !/^(?:send|share|dm|forward|message)\b|\bko (?:discord|link|bhej)/i.test(request) ||
+        /\b(?:but|or|and|aur)\b/i.test(request) ||
+        (condition && (!(limit > 0) || price === undefined)) ||
+        /\b(?:don.t|don’t|not|never|avoid|nahi|mat|research|find|search|unless|if|under|below|above|when|except|after|before|until|only|cheaper|less than)\b/i.test(
+          request,
+        ) ||
+        !/\b(?:link|url|it|result)\b/i.test(t)
+      ) {
+        add('clarify', 'Specify the link and Discord contact', {
+          reason: 'Use “research a topic, then send the link to NAME on Discord”.',
+        });
+        continue;
+      }
+      const previous = tail;
+      const person = add('recipient', 'Resolve Discord contact', { name }, []);
+      const send = add('send', 'Send verified link', { source, person, price, limit, currency }, [
+        ...previous,
+        person,
+        source,
+      ]);
+      tail = [send];
+      continue;
+    }
+    if (close.test(t)) {
+      add(
+        'cleanup',
+        'Close unchanged job tabs',
+        {},
+        steps.map((x) => x.id),
+      );
+      continue;
+    }
+    if (open) {
+      if (steps.some((s) => s.tool === 'launch')) {
+        add('clarify', 'Choose one browser', { reason: 'Use a separate job for each browser.' });
+        continue;
+      }
+      launch = add('launch', 'Open ' + (open[1] || open[2]), { channel: (open[1] || open[2]).toLowerCase() });
+      continue;
+    }
+    if (
+      !literal.test(t) &&
+      (/\b(?:unless|only if|if|otherwise|discord)\b/i.test(t) ||
+        (share.test(t) && /\b(?:to|link|on|via)\b/i.test(t)))
+    ) {
+      add('clarify', 'Check the instruction', {
+        reason: 'This conditional or sharing action needs a clearer supported step.',
+      });
+      continue;
+    }
+    if (/^download https:\/\//i.test(t)) {
+      add('download', 'Download public file', { url: t.slice(9).trim() });
+      continue;
+    }
+    if (
+      !literal.test(t) &&
+      /\b(?:research|search (?:for )?(?:the )?(?:best|cheapest|lowest)|find (?:the )?(?:best|cheapest|lowest|current|latest)|best price|price dhoondo|look up)\b/i.test(
+        t,
+      )
+    ) {
+      price = undefined;
+      const query = t
+        .replace(/^(?:deep )?(?:research|search|find|look up)(?: (?:on|for))?\s+/i, '')
+        .replace(/\s+(?:research karo|dhoondo|link)$/i, '')
+        .trim();
+      if (
+        !query ||
+        require('./tasks').privateIntent(query) ||
+        share.test(query) ||
+        /\b(?:discord|close everything|band kar do)\b/i.test(query)
+      ) {
+        add('clarify', 'Separate the public query', { reason: 'Enter the research topic separately.' });
+        continue;
+      }
+      if (
+        /\b(?:prices?|cheapest|deals?|sasta)\b/i.test(query) &&
+        /\b(?:best|lowest|cheapest|sasta|buy|deal|ps ?5)\b/i.test(query)
+      ) {
+        price = add('shop', 'Compare available offers', { query, launch });
+        source = add('verify', 'Recheck product and price', { price });
+      } else
+        source = add('research', 'Research public sources', {
+          query,
+          launch,
+          deep: /^deep /i.test(t),
+          format: /\bpdf\b/i.test(t) ? 'pdf' : undefined,
+        });
+      continue;
+    }
+    if (/^https:\/\/\S+$/i.test(t)) {
+      price = undefined;
+      source = add('verify', 'Check public link', { url: t });
+      continue;
+    }
+    const format = t
+      .match(/^(?:create|make|save|export|generate|build|turn)\b.*\b(pdf|html|csv)\b/i)?.[1]
+      ?.toUpperCase();
+    if (format && source !== undefined) {
+      add('command', 'Export ' + format, { text: 'Export as ' + format, source });
+      continue;
+    }
+    const item = plan(t, settings.provider, settings.language);
+    if (
+      item.scope === 'model' &&
+      (clauses.length === 1 || /^(?:ask|explain|what|why|how|summarize)\b/i.test(t)) &&
+      !/^(?:send|pay|order|buy|delete|close|click|open|transfer|purchase)\b/i.test(t)
+    ) {
+      add('ask', item.title, { text: t });
+      continue;
+    }
+    if (
+      ['model', 'hint', 'end', 'reset', 'mute', 'panel'].includes(item.scope) ||
+      item.action?.op === 'project'
+    ) {
+      add('clarify', 'Unsupported step', { reason: 'Revise this step in Task Center. ' + t.slice(0, 100) });
+      continue;
+    }
+    if (
+      clauses.length > 1 &&
+      item.scope === 'browser' &&
+      launch === undefined &&
+      ['open', 'search'].includes(item.action.kind)
+    ) {
+      if (steps.some((s) => s.tool === 'launch')) {
+        add('clarify', 'Separate the browser tasks', { reason: 'Use a new job for an independent browser.' });
+        continue;
+      }
+      launch = add('launch', 'Open isolated browser', { channel: 'browser' });
+    }
+    const id = add('command', item.title, {
+      text: t,
+      scope: item.scope,
+      launch: item.scope === 'browser' ? launch : undefined,
+    });
+    if (item.scope === 'studio') {
+      source = id;
+      price = undefined;
+    }
+  }
+  validate(steps);
+  return {
+    id: randomUUID(),
+    created: Date.now(),
+    project: settings.project || 'Default',
+    language: settings.language || 'english',
+    query: q,
+    steps,
+    priority: 0,
+    status: 'queued',
+    budget: 256,
+  };
+}
+function validate(steps) {
+  if (!steps.length || steps.length > 1024) throw Error('Split the request into smaller workflows.');
+  for (const [i, s] of steps.entries())
+    if (
+      s.id !== i ||
+      !Object.hasOwn(registry, s.tool) ||
+      !Array.isArray(s.deps) ||
+      s.deps.some((n) => !Number.isInteger(n) || n < 0 || n >= i)
+    )
+      throw Error('Invalid workflow dependency or tool.');
+}
+module.exports = { build, validate, isMulti, registry, parts, clean };

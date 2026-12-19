@@ -578,7 +578,7 @@ async function controlPage(p, a) {
     const entries = (await pageLinks(p)).slice(0, 15);
     if (!entries.length) return { text: 'There are no readable web links on this page.' };
     const lines = entries.map(({ label }, i) => i + 1 + '. ' + label);
-    return { text: clip(lines.slice(0, 5).join('. '), 500), detail: lines.join('\n') };
+    return { verified: true, text: clip(lines.slice(0, 5).join('. '), 500), detail: lines.join('\n') };
   }
   if (a.op === 'read') {
     const contents = await p.evaluate(() => {
@@ -592,50 +592,64 @@ async function controlPage(p, a) {
       text: clip(contents, 650) || 'I could not find readable text on this page.',
       detail: await titleOf(p),
       extract: contents,
+      verified: !!contents,
     };
   }
   if (a.op === 'find') {
     const found = await p.evaluate((q) => window.find(q, false, false, true), a.query);
-    return { text: found ? 'I highlighted the match.' : 'No match on this page.', detail: a.query };
+    return {
+      verified: found,
+      text: found ? 'I highlighted the match.' : 'No match on this page.',
+      detail: a.query,
+    };
   }
   if (a.op === 'scroll') {
-    await p.evaluate((direction) => {
+    const moved = await p.evaluate((direction) => {
+      const before = window.scrollY;
       if (direction === 'top' || direction === 'bottom') {
         window.scrollTo({
           top: direction === 'top' ? 0 : document.documentElement.scrollHeight,
-          behavior: 'smooth',
+          behavior: 'instant',
         });
       } else {
         window.scrollBy({
           top: window.innerHeight * (direction === 'up' ? -0.82 : 0.82),
-          behavior: 'smooth',
+          behavior: 'instant',
         });
       }
+      return window.scrollY !== before;
     }, a.direction);
     return {
-      text: 'Scrolling ' + (['top', 'bottom'].includes(a.direction) ? 'to the ' : '') + a.direction + '.',
+      verified: moved,
+      text: moved
+        ? 'Scrolling ' + (['top', 'bottom'].includes(a.direction) ? 'to the ' : '') + a.direction + '.'
+        : 'The page did not move.',
     };
   }
   const before = p.url();
   const options = { waitUntil: 'domcontentloaded' };
   if (a.op === 'reload') {
     await p.reload(options);
-    return { text: 'Refreshed the page.', detail: await titleOf(p) };
+    return { verified: true, text: 'Refreshed the page.', detail: await titleOf(p) };
   }
   const response = a.op === 'back' ? await p.goBack(options) : await p.goForward(options);
   if (!response && before === p.url()) return { text: 'There is no further history in that direction.' };
-  return { text: 'Moved ' + a.op + '.', detail: await titleOf(p) };
+  return {
+    verified: !!response?.ok() || before !== p.url(),
+    text: 'Moved ' + a.op + '.',
+    detail: await titleOf(p),
+  };
 }
 
 async function controlTabs(tabs, current, a) {
   if (a.op === 'close') {
     await current.close();
-    return { text: 'Tab closed.' };
+    return { verified: current.isClosed(), text: 'Tab closed.' };
   }
   const from = tabs.indexOf(current);
   if (a.op === 'list') {
     const labels = await Promise.all(tabs.slice(0, 10).map(titleOf));
-    return { text: labels.map((t, i) => i + 1 + '. ' + clip(t, 50)).join('. ') };
+    return { verified: true, text: labels.map((t, i) => i + 1 + '. ' + clip(t, 50)).join('. ') };
   }
   let index;
   if (a.op === 'name') {
@@ -646,7 +660,11 @@ async function controlTabs(tabs, current, a) {
   else index = (from + (a.op === 'next' ? 1 : -1) + tabs.length) % tabs.length;
   if (!tabs[index]) return { text: 'I could not find that tab.' };
   await tabs[index].bringToFront();
-  return { text: 'Switched to tab ' + (index + 1) + '.', detail: await titleOf(tabs[index]) };
+  return {
+    verified: await tabs[index].evaluate(() => !document.hidden),
+    text: 'Switched to tab ' + (index + 1) + '.',
+    detail: await titleOf(tabs[index]),
+  };
 }
 
 class Browser {
@@ -968,8 +986,9 @@ class Browser {
           }
           return result;
         }
-        if (create) return { text: 'New tab opened.' };
-        if (a.kind === 'search') return { text: 'I opened the search results.', detail: a.query };
+        if (create) return { verified: !!response?.ok(), text: 'New tab opened.' };
+        if (a.kind === 'search')
+          return { verified: !!response?.ok(), text: 'I opened the search results.', detail: a.query };
         return {
           verified: !!response?.ok(),
           text: 'Opened ' + new URL(url).hostname.replace(/^www\./, '') + '.',

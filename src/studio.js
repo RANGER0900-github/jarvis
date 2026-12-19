@@ -179,6 +179,7 @@ class Studio {
   async exportArtifact(a, format, signal = AbortSignal.timeout(30000)) {
     signal.throwIfAborted();
     enabled(this.settings, 'projectTools');
+    enabled(this.settings, 'files');
     let bytes;
     if (format === 'html') bytes = exportHTML(a);
     else if (format === 'csv') bytes = exportCSV(a);

@@ -224,7 +224,7 @@ async function research(query, ctx, { canara = false, compare = false, deep = fa
   enabled(ctx.settings, 'research');
   const max = deep ? 20 : 5;
   const explicit = query.match(/https:\/\/[^\s<>"']+/g) || [];
-  const fixed = canara ? [deposits, rates] : [];
+  const fixed = canara ? [deposits, rates] : [...(ctx.directLinks || [])];
   if (compare)
     fixed.push(
       'https://www.rbcroyalbank.com/investments/gic-rates.html',
@@ -286,4 +286,4 @@ async function webMedia(input, signal) {
   const { media, ...source } = extract(f.bytes.toString(), f.url);
   return { media, source };
 }
-module.exports = { publicUrl, publicFile, webMedia, extract, research, parseBank, rates, deposits, links };
+module.exports = { publicUrl, publicFile, webMedia, extract, research, discover, parseBank, rates, deposits, links };

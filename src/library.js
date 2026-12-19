@@ -5,7 +5,20 @@ const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const YAML = require('yaml');
-const permissions = ['browser', 'desktop', 'research', 'projectTools', 'media', 'cloud', 'agentTools'];
+const permissions = [
+  'browser',
+  'desktop',
+  'research',
+  'projectTools',
+  'media',
+  'cloud',
+  'agentTools',
+  'background',
+  'messaging',
+  'files',
+  'downloads',
+  'recovery',
+];
 function access(settings, update) {
   if (!['ask', 'custom', 'full'].includes(update?.mode)) throw Error('Invalid access mode.');
   const previous = settings.beforeFull;
@@ -13,7 +26,7 @@ function access(settings, update) {
     settings.beforeFull = Object.fromEntries(permissions.map((k) => [k, settings[k] !== false]));
   for (const k of permissions) {
     if (update.mode === 'full') settings[k] = true;
-    else if (update.mode === 'ask' && previous) settings[k] = previous[k] === true;
+    else if (update.mode === 'ask' && previous) settings[k] = previous[k] !== false;
     else if (update.mode === 'custom' && typeof update[k] === 'boolean') settings[k] = update[k];
   }
   settings.access = update.mode;

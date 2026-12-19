@@ -10,6 +10,8 @@ Voice recognition happens on this PC. Nearby voices and media can trigger comman
 
 Optional Gemini voice sends eligible spoken replies to Google. Auto mode can send questions to connected providers. Saved notes, project files, conversation summaries, artifacts and memories are local and remain after uninstall.
 
+Task Center saves encrypted task records on this PC when secure storage is available. These records can remain after uninstall. If you connect a Discord bot, Jarvis can send links to saved contacts through that bot.
+
 Browser requests use a separate Edge or Chrome profile. Websites receive your searches. Optional AI services and agents process prompts according to their own settings. Local notes, reminders and browser data can remain after uninstall.
 
 Choose I Agree to install, or Cancel to leave setup.

@@ -1,0 +1,517 @@
+'use strict';
+const { randomUUID } = require('node:crypto');
+const { Browser } = require('./browser');
+const { plan, execute } = require('./router');
+const { Library, enabled } = require('./library');
+const { contextual } = require('./flows');
+const { compare, shopping, verify, Discord, markets } = require('./connectors');
+const { publicFile, publicUrl, links } = require('./research');
+const { Scheduler, Journal, wait, modes } = require('./jobs');
+const { hasSecret } = require('./tasks');
+const { catalog } = require('./models');
+const path = require('node:path');
+
+class Windows {
+  constructor(options = {}) {
+    this.options = options;
+    this.sessions = new Map();
+  }
+  async launch(j, channel, signal) {
+    const previous = this.sessions.get(j.id);
+    if (previous?.engine.isConnected()) return previous;
+    const { chromium } = require('playwright-core');
+    const open = (name) =>
+      chromium.launch({ channel: name, headless: false, timeout: 15000, ...this.options });
+    let engine;
+    try {
+      engine = await open(channel === 'chrome' ? 'chrome' : 'msedge');
+    } catch {
+      if (channel !== 'browser') throw wait('Install ' + channel + ' or edit the browser step.');
+      signal.throwIfAborted();
+      engine = await open('chrome').catch(() => {
+        throw wait('Install Edge or Chrome first.');
+      });
+    }
+    try {
+      signal.throwIfAborted();
+      const context = await engine.newContext({ acceptDownloads: false, viewport: null });
+      await context.addInitScript(() => {
+        window.__jarvisEdited = false;
+        for (const type of ['input', 'change', 'keydown', 'pointerdown'])
+          addEventListener(
+            type,
+            (e) => {
+              if (e.isTrusted) window.__jarvisEdited = true;
+            },
+            true,
+          );
+      });
+      const browser = new Browser({ profileDir: '.' });
+      browser.context = context;
+      const page = await context.newPage();
+      signal.throwIfAborted();
+      const session = { engine, browser, page, owned: new Map([[page, page.url()]]) };
+      context.setDefaultTimeout(6000);
+      context.setDefaultNavigationTimeout(15000);
+      this.sessions.set(j.id, session);
+      engine.on('disconnected', () => {
+        if (this.sessions.get(j.id) === session) this.sessions.delete(j.id);
+      });
+      return session;
+    } catch (e) {
+      await engine.close();
+      throw e;
+    }
+  }
+  async search(j, query, signal) {
+    const session = this.sessions.get(j.id);
+    if (!session) return [];
+    const p = session.page;
+    if (p.isClosed() || p.url() !== session.owned.get(p) || (await p.evaluate(() => !!window.__jarvisEdited)))
+      throw wait('The search tab changed. Resume after restoring the page.');
+    signal.throwIfAborted();
+    await p.goto('https://www.google.com/search?q=' + encodeURIComponent(query), {
+      waitUntil: 'domcontentloaded',
+      timeout: 15000,
+    });
+    session.owned.set(p, p.url());
+    return links(await p.content(), p.url());
+  }
+  async close(j) {
+    const session = this.sessions.get(j.id);
+    if (!session) return { text: 'No tracked job tabs to close.' };
+    let closed = 0,
+      kept = 0;
+    for (const [page, url] of session.owned) {
+      if (page.isClosed()) continue;
+      if (
+        page.url() !== url ||
+        (await page
+          .evaluate(
+            () =>
+              window.__jarvisEdited !== false ||
+              !!document.querySelector('input[type=file], [contenteditable=true]'),
+          )
+          .catch(() => true))
+      ) {
+        kept++;
+        continue;
+      }
+      await page.close().catch(() => {});
+      page.isClosed() ? closed++ : kept++;
+    }
+    if (!session.browser.context.pages().length) await session.engine.close().catch(() => {});
+    return { text: closed + ' job tabs closed. ' + kept + ' changed or editable tabs preserved.' };
+  }
+}
+
+class Agent {
+  constructor(options) {
+    Object.assign(this, options);
+    this.windows = options.windows || new Windows();
+    this.discord = options.discord || new Discord(() => this.vault.open(this.settings.discordKey));
+    this.compare = options.compare || compare;
+    this.verify = options.verify || verify;
+    let store = options.store;
+    if (!store && options.dataDir)
+      try {
+        this.vault.seal('check');
+        store = new Journal(path.join(options.dataDir, 'tasks.sqlite'), this.vault);
+      } catch {}
+    this.queue = new Scheduler({
+      ...options,
+      store,
+      run: (...a) => this.run(...a),
+      dispose: (j) => {
+        if (
+          j.status === 'cancelled' &&
+          this.settings.browser &&
+          j.steps.some((s) => s.tool === 'cleanup' && s.status !== 'completed')
+        )
+          void this.windows.close(j).catch(() => {});
+      },
+    });
+  }
+  contacts() {
+    try {
+      return this.settings.contacts ? JSON.parse(this.vault.open(this.settings.contacts)) : [];
+    } catch {
+      this.queue.warning = 'Re-connect Discord to restore contact access.';
+      return [];
+    }
+  }
+  snapshot() {
+    const queue = this.queue;
+    return {
+      warning:
+        queue.warning || (!queue.store ? 'Secure task storage unavailable. Jobs are in memory only.' : ''),
+      jobs: queue.list(),
+      contacts: this.contacts(),
+      connected: !!this.settings.discordKey,
+    };
+  }
+  async control(arg) {
+    const { settings: p, queue: q } = this;
+    if (arg.op === 'list') {
+      if (!q.store && !q.jobs.size && this.dataDir) {
+        try {
+          this.vault.seal('check');
+          q.attach(new Journal(path.join(this.dataDir, 'tasks.sqlite'), this.vault));
+          q.wake();
+        } catch {}
+      }
+      return this.snapshot();
+    }
+    if (arg.op === 'save') q.submit(arg.text, { saved: true });
+    else if (arg.op === 'start') q.submit(arg.text);
+    else if (arg.op === 'options') {
+      if (
+        !Object.hasOwn(modes, arg.mode) ||
+        (arg.market && !Object.hasOwn(markets, arg.market)) ||
+        !['', 'disc', 'digital', 'pro'].includes(arg.edition)
+      )
+        throw Error('Choose valid settings.');
+      Object.assign(p, {
+        jobMode: arg.mode,
+        market: arg.market,
+        edition: arg.edition,
+        jobCalls: Math.min(100, Math.max(1, Math.floor(+arg.calls || 12))),
+        jobTokens: Math.min(500000, Math.max(1000, Math.floor(+arg.tokens || 60000))),
+      });
+      this.save();
+      q.pump();
+    } else if (arg.op === 'discord') {
+      if (q.active.size) throw Error('Pause running tasks before changing Discord.');
+      if (arg.remove) {
+        p.discordKey = '';
+        p.contacts = '';
+      } else {
+        if (!/^[\w.-]{20,256}$/.test(arg.key)) throw Error('Enter a Discord bot token.');
+        p.discordKey = this.vault.seal(arg.key);
+        p.contacts = '';
+      }
+      this.save();
+    } else if (['contact', 'forgetContact'].includes(arg.op)) {
+      if (q.active.size) throw Error('Pause running tasks before changing contacts.');
+      const token = p.discordKey,
+        original = p.contacts;
+      const contacts = this.contacts().filter((c) => c.id !== arg.id);
+      if (arg.op === 'contact') {
+        enabled(p, 'messaging');
+        enabled(p, 'cloud');
+        const alias = String(arg.alias || '').trim();
+        if (!p.discordKey || !alias || alias.length > 80 || hasSecret(alias))
+          throw Error('Connect a bot and enter a contact alias.');
+        const u = await this.discord.contact(String(arg.id), AbortSignal.timeout(12000));
+        if (q.active.size || !p.messaging || !p.cloud || token !== p.discordKey || original !== p.contacts)
+          throw Error('Try again when idle.');
+        contacts.push({ ...u, alias });
+      }
+      p.contacts = this.vault.seal(JSON.stringify(contacts));
+      this.save();
+    } else if (arg.op === 'inspect') {
+      const j = q.get(arg.id),
+        output = j.steps[arg.step]?.output;
+      if (!output?.artifactId) throw Error('Artifact not available.');
+      enabled(p, 'projectTools');
+      await this.show(this.library.select(output.artifactId));
+    } else if (arg.op === 'source') {
+      const j = q.get(arg.id),
+        s = j.steps[arg.step];
+      if (
+        (j.status !== 'waiting' && j.status !== 'paused' && j.status !== 'failed') ||
+        q.running(j) ||
+        !s?.output?.sources?.[arg.index] ||
+        j.steps.some((x) => x.tool === 'send' && x.committed)
+      )
+        throw Error('Pause before selecting an unsent source.');
+      s.output.url = publicUrl(s.output.sources[arg.index]);
+      for (const x of j.steps) if (x.tool === 'send' && x.data.source === s.id) delete x.draft;
+      j.status = 'paused';
+      q.save(j);
+    } else if (arg.op === 'offer') {
+      const j = q.get(arg.id),
+        s = j.steps[arg.step];
+      if (
+        (j.status !== 'waiting' && j.status !== 'paused' && j.status !== 'failed') ||
+        q.running(j) ||
+        !s?.output?.rows ||
+        j.steps.some((x) => x.tool === 'send' && (x.committed || x.receipt))
+      )
+        throw Error('Pause before changing an unsent offer.');
+      if (!Number.isInteger(arg.index) || !s.output.rows[arg.index]) throw Error('Choose a listed offer.');
+      if (arg.refresh) delete s.index;
+      else s.index = arg.index;
+      for (const x of j.steps) {
+        if (x.data.price !== s.id && x !== s) continue;
+        if (x === s && !arg.refresh) continue;
+        delete x.output;
+        delete x.error;
+        delete x.draft;
+        x.status = 'queued';
+      }
+      j.status = 'paused';
+      q.save(j);
+    } else q.control(arg);
+    return this.snapshot();
+  }
+  model(j, s, c) {
+    const m = Object.create(this.models);
+    m.thread = null;
+    m.ask = async (prompt, opts = {}) => {
+      c.check();
+      const size = Math.ceil((prompt.length + (opts.context?.length || 0)) / 3);
+      if ((j.calls || 0) >= this.settings.jobCalls || (j.tokens || 0) + size > this.settings.jobTokens)
+        throw wait('Model budget reached. Increase it in Task Center or revise the task.');
+      j.calls = (j.calls || 0) + 1;
+      j.tokens = (j.tokens || 0) + size;
+      if (catalog[opts.provider || this.settings.provider]?.agent) c.commit();
+      const answer = await this.models.ask(prompt, { ...opts, isolated: true });
+      j.tokens += Math.ceil(answer.text.length / 3);
+      return answer;
+    };
+    return m;
+  }
+  async run(j, s, c) {
+    const { signal, check, commit, confirm, stage } = c;
+    const p = this.settings,
+      d = s.data;
+    const prior = j.steps.slice(0, s.id).filter((x) => x.group === s.group && x.status === 'completed');
+    const last = prior.length
+      ? { ...prior.at(-1).output, query: prior.at(-1).data.text || prior.at(-1).title }
+      : undefined;
+    const library = new Library(this.workspace);
+    const artifact = prior.findLast((x) => x.output?.artifactId)?.output;
+    if (artifact && s.tool === 'command') {
+      enabled(p, 'projectTools');
+      const a = library.select(artifact.artifactId);
+      if (a.version !== artifact.version)
+        throw wait('Artifact changed. Open the latest version before editing.');
+    }
+    const explicit = d.launch !== undefined;
+    if (explicit && !p.browser) throw wait('Enable browser access to continue this task.');
+    if (explicit && !this.windows.sessions.has(j.id) && p.browser) {
+      const launch = j.steps[d.launch];
+      if (launch?.status === 'completed') await this.windows.launch(j, launch.data.channel, signal);
+    }
+    const session = explicit ? this.windows.sessions.get(j.id) : null;
+    if (explicit && !session) throw wait('Restart the browser task to continue.');
+    const browser = session?.browser || this.browser;
+    const ctx = {
+      ...this.context(signal),
+      signal,
+      settings: p,
+      library,
+      browser,
+      stage,
+      confirm,
+      route: stage,
+      models: this.model(j, s, c),
+      last,
+      beforeWrite: commit,
+      progress: (progress) => stage(progress.label),
+      show: async (a) => {
+        check();
+        if (j.steps.length === 1 && this.queue.active.size === 1) {
+          this.library.select(a.id);
+          await this.show(a, signal);
+        }
+      },
+      exportArtifact: async (a, fmt) => {
+        enabled(p, 'files');
+        check();
+        if (a.kind === 'app') throw wait('Export interactive apps from the open Studio preview.');
+        commit();
+        return this.exportArtifact(a, fmt, signal);
+      },
+    };
+    if (s.tool === 'command' && d.scope === 'browser' && session) {
+      const current = await browser.currentTab(browser.context.pages());
+      if (
+        !session.owned.has(current) ||
+        session.owned.get(current) !== current.url() ||
+        (await current.evaluate(() => !!window.__jarvisEdited))
+      )
+        throw wait('The active browser tab changed. Review it before continuing.');
+    }
+    if (s.tool === 'clarify') throw wait(d.reason);
+    if (s.tool === 'launch') {
+      await this.windows.launch(j, d.channel, signal);
+      return { text: s.title + ' · ready.' };
+    }
+    if (s.tool === 'cleanup') return this.windows.close(j);
+    if (s.tool === 'download') {
+      const file = await publicFile(d.url, signal, 10000000);
+      const ext = {
+        'application/pdf': 'pdf',
+        'text/plain': 'txt',
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'video/mp4': 'mp4',
+      }[file.type];
+      if (!ext) throw wait('Use a public PDF, text, JPEG, PNG or MP4 link.');
+      if (!(await confirm('Save a ' + ext.toUpperCase() + ' in project exports?', file.url)))
+        throw wait('Download declined.');
+      commit();
+      return { text: 'Downloaded to project exports.', detail: library.export('download', ext, file.bytes) };
+    }
+    if (s.tool === 'recipient') {
+      const candidates = this.contacts().filter((u) =>
+        [u.alias, u.name, u.id].some((k) => k.toLowerCase() === d.name.toLowerCase()),
+      );
+      return candidates.length === 1
+        ? { text: 'Saved contact @' + candidates[0].name, person: candidates[0] }
+        : { text: 'No unique contact. A draft will be retained.' };
+    }
+    if (s.tool === 'shop' || s.tool === 'research') {
+      const opts = s.tool === 'shop' ? shopping(d.query, p) : null;
+      if (opts && !p.browser && !(p.tavilyEnabled && p.cloud) && !opts.query.includes('https://'))
+        throw wait('Enable browser search or configure Tavily, then resume.');
+      const query = opts?.query || d.query;
+      if (session && p.browser) ctx.directLinks = await this.windows.search(j, query, signal);
+      if (opts) {
+        const result = await this.compare(opts, ctx);
+        check();
+        const a = library.save({
+          kind: 'report',
+          title: 'Price comparison',
+          body: result.text + '\n\n' + result.detail,
+          sources: result.rows.map((r) => ({
+            url: r.url,
+            title: r.name,
+            checked: new Date(r.checked).toISOString(),
+          })),
+        });
+        await ctx.show(a);
+        return { ...result, artifactId: a.id, version: a.version };
+      }
+    }
+    if (s.tool === 'verify') {
+      if (d.url) {
+        const f = await publicFile(d.url, signal);
+        return { url: f.url, text: 'Verified public link.' };
+      }
+      const step = j.steps[d.price];
+      if (
+        step.index === undefined &&
+        step.output.rows.some((r) => r.shipping === null) &&
+        j.steps.some((x) => x.tool === 'send' && x.data.price === d.price)
+      )
+        throw wait('Shipping is unknown. Choose one of the listed offers before sending.');
+      return this.verify(step.output, step.index || 0, signal);
+    }
+    if (s.tool === 'send') {
+      const source = j.steps[d.source].output,
+        lookup = j.steps[d.person],
+        saved = lookup.output.person;
+      const matches = this.contacts().filter((u) =>
+        [u.alias, u.name, u.id].some((k) => k.toLowerCase() === lookup.data.name.toLowerCase()),
+      );
+      const person = matches.length === 1 ? matches[0] : null;
+      if (person && !saved) {
+        lookup.output = { text: 'Saved contact @' + person.name, person };
+        this.queue.save(j);
+      }
+      const url = source?.url;
+      if (!url) throw wait('No verified link available. Select a source before sending.');
+      s.draft = publicUrl(url);
+      if (!person || !p.discordKey || (saved && (person.id !== saved.id || person.name !== saved.name)))
+        throw wait(
+          'Connect Discord and save a unique matching contact. Copy the draft or resume after setup.',
+        );
+      if (
+        d.limit &&
+        (!source.offer ||
+          (d.currency &&
+            (d.currency === '$'
+              ? !['USD', 'CAD'].includes(source.offer.currency)
+              : d.currency !== source.offer.currency)) ||
+          source.offer.shipping === null ||
+          source.offer.price + source.offer.shipping >= d.limit)
+      )
+        throw wait('The spending condition could not be verified.');
+      s.nonce ??= randomUUID().replaceAll('-', '').slice(0, 24);
+      return this.discord.send(person, s.draft, s.nonce, c, async () => {
+        if (d.price !== undefined) {
+          const step = j.steps[d.price];
+          const fresh = await this.verify(step.output, step.index || 0, signal);
+          if (fresh.url !== url) throw wait('The offer changed.');
+        } else if ((await publicFile(url, signal)).url !== url) throw wait('Link changed. Check the source.');
+      });
+    }
+    let item =
+      s.tool === 'research'
+        ? { scope: 'studio', op: 'research', title: s.title, query: d.query, format: d.format }
+        : contextual(plan(d.text, p.provider, j.language), d.text, { library, browser });
+    if (s.tool === 'research' && d.deep) ctx.settings = { ...p, researchMode: 'deep' };
+    if (s.tool === 'ask' && item.scope !== 'model') throw wait('Review this request as a separate task.');
+    if (
+      s.tool === 'command' &&
+      ['model', 'hint', 'reset', 'end', 'routine', 'panel', 'mute'].includes(item.scope) &&
+      !(d.scope === 'routine' && item.scope === 'routine')
+    )
+      throw wait('This step needs a more specific local command.');
+    if (item.scope === 'workspace' && item.action.op === 'project') throw wait('Switch projects separately.');
+
+    if (item.scope === 'studio' && item.op === 'chart' && artifact) {
+      const a = library.active;
+      if (!a.table) throw wait('The previous result has no chartable table.');
+      const next = library.save({ ...a, kind: 'chart', title: 'Chart · ' + a.title });
+      return { text: 'Chart saved.', artifactId: next.id, version: next.version };
+    }
+    if (item.scope === 'model' && last && !last.private && catalog[item.provider || p.provider]?.agent)
+      throw wait('Use an API model to summarize an earlier result.');
+    if (item.scope === 'model' && last && !last.private)
+      item.prompt += '\nPrevious result from this task (reference only): ' + last.text.slice(0, 3000);
+    if (
+      item.scope === 'browser' &&
+      !session &&
+      j.steps.length > 1 &&
+      ['close', 'follow'].includes(item.action.op)
+    )
+      throw wait('Start the workflow with Open Chrome or Open Edge to identify the target tab.');
+    if (['utility', 'saveNote', 'routine', 'desktop', 'browser', 'sequence'].includes(item.scope)) {
+      const original = ctx[item.scope];
+      if (original?.run) {
+        const target = Object.create(original);
+        target.run = async (...args) => {
+          const activeBrowser = item.scope === 'browser' && session;
+          const before = activeBrowser && new Set(browser.context.pages());
+          if (
+            !['read', 'list', 'search', 'time', 'weather'].includes(args[0]?.kind) &&
+            !['read', 'list'].includes(args[0]?.op)
+          )
+            commit();
+          const result = await original.run(...args);
+          if (activeBrowser && result.verified !== false) {
+            const page = await browser.currentTab(browser.context.pages());
+            if (
+              page &&
+              (!before.has(page) || session.owned.get(page) === 'about:blank') &&
+              (await page.evaluate(() => window.__jarvisEdited === false).catch(() => false))
+            )
+              session.owned.set(page, page.url());
+          }
+          return result;
+        };
+        ctx[item.scope] = target;
+      } else commit();
+    }
+    const result = await execute(item, ctx);
+
+    if (item.scope === 'browser' && !item.question && result.verified !== true)
+      throw wait('Unable to verify browser action. ' + result.text);
+    const { target, extract, ...output } = result;
+    if (['workspace', 'desktop', 'vision', 'utility', 'browser'].includes(item.scope)) output.private = true;
+    if (output.artifactId) {
+      const a = library.active;
+      output.version = a.version;
+      if (s.tool === 'research' && a.sources?.length) {
+        output.sources = a.sources.map((x) => x.url);
+        if (output.sources.length === 1) output.url = output.sources[0];
+      }
+    }
+    return { ...output, detail: output.detail?.slice(0, 6000), text: output.text?.slice(0, 12000) };
+  }
+}
+module.exports = { Agent, Windows };

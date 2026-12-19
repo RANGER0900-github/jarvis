@@ -205,6 +205,7 @@ class Models {
   constructor({ settings, vault, save, dataDir, agents }) {
     Object.assign(this, { settings, vault, save, dataDir, agents });
     this.chats = new Map();
+    this.requests = new Map();
     this.routing = new Routing(settings);
   }
   get profiles() {
@@ -317,6 +318,36 @@ class Models {
   }
   async ask(prompt, options = {}) {
     const p = this.current(options.provider);
+    const group = this.routing.group(p);
+    const rate = catalog[p.id]?.agent ? 1 : 2;
+    const pool = this.requests.get(group) || new Set();
+    this.requests.set(group, pool);
+    while (pool.size >= rate) {
+      options.signal?.throwIfAborted();
+      await new Promise((resolve, reject) => {
+        const stop = () => reject(options.signal.reason);
+        options.signal?.addEventListener('abort', stop, { once: true });
+        Promise.race(pool).then(() => {
+          options.signal?.removeEventListener('abort', stop);
+          resolve();
+        });
+      });
+    }
+    options.signal?.throwIfAborted();
+    let finish;
+    const active = new Promise((r) => {
+      finish = r;
+    });
+    pool.add(active);
+    try {
+      if (this.current(options.provider) !== p) throw Error('Connection changed while waiting.');
+      return await this.perform(prompt, options, p);
+    } finally {
+      pool.delete(active);
+      finish();
+    }
+  }
+  async perform(prompt, options, p) {
     if (catalog[p.id]?.agent) enabled(this.settings, 'agentTools');
     if (!require('./providers').localProfile(p)) enabled(this.settings, 'cloud');
     if (

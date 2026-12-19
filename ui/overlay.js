@@ -11,23 +11,41 @@ function render(view) {
   $('pill').dataset.phase = phase;
   $('pill').classList.toggle('large', !!view.large);
   $('pill').classList.toggle('follow', !!view.follow);
+  $('taskView').hidden = !view.job;
   const progress = view.progress;
   $('progress').hidden = !progress;
   if (progress) {
     $('track').replaceChildren(
-      ...Array.from({ length: progress.total }, (_, i) => {
+      ...Array.from({ length: Math.min(64, progress.total) }, (_, i) => {
         const span = document.createElement('span');
-        span.className = i < progress.i ? 'passed' : i === progress.i ? 'now' : '';
+        span.className = progress.states
+          ? { completed: 'passed', running: 'now', failed: 'broken', waiting: 'broken' }[
+              progress.states[i]
+            ] || ''
+          : i < progress.i
+            ? 'passed'
+            : i === progress.i
+              ? 'now'
+              : '';
         return span;
       }),
     );
-    $('step').textContent = progress.count
-      ? progress.count + ' of ' + progress.total + ' sources checked'
-      : 'Step ' +
-        (progress.i + 1) +
-        ' of ' +
+    $('step').textContent = progress.jobs
+      ? progress.complete +
+        ' / ' +
         progress.total +
-        (progress.i ? '  ·  ✓ ' + progress.done.at(-1) : '  ·  ' + progress.label);
+        ' completed · ' +
+        progress.jobs +
+        ' active ' +
+        (progress.jobs === 1 ? 'job' : 'jobs') +
+        ' · View tasks ↗'
+      : progress.count
+        ? progress.count + ' of ' + progress.total + ' sources checked'
+        : 'Step ' +
+          (progress.i + 1) +
+          ' of ' +
+          progress.total +
+          (progress.i ? '  ·  ✓ ' + progress.done.at(-1) : '  ·  ' + progress.label);
   }
   const compact = phase === 'compact';
   // Paint a single orb while idle. Keep background GPU usage low.
@@ -98,3 +116,5 @@ $('more').onclick = () => call('details');
 $('approve').onclick = () => call('approve', { id: approval, ok: true });
 $('decline').onclick = () => call('approve', { id: approval, ok: false });
 call('overlayReady');
+
+$('taskView').onclick = () => call('jobPanel');

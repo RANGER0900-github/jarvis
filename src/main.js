@@ -101,6 +101,16 @@ Object.assign(defaults, {
   videoModel: 'auto',
   researchMode: 'quick',
   tavilyEnabled: false,
+  messaging: true,
+  background: true,
+  downloads: true,
+  files: true,
+  recovery: true,
+  jobMode: 'auto',
+  market: '',
+  edition: '',
+  jobCalls: 12,
+  jobTokens: 60000,
 });
 let library, studio, progressTimer, aside;
 let settings = { ...defaults, profiles: {} };
@@ -301,7 +311,7 @@ function panelView() {
   return { phase: view.phase, title: view.title, motion: view.motion };
 }
 function sync() {
-  const { profiles, tavilyKey, beforeFull, wizard, ...prefs } = settings;
+  const { profiles, tavilyKey, discordKey, contacts, beforeFull, wizard, ...prefs } = settings;
   prefs.hasTavily = !!tavilyKey;
   send(main, 'sync', {
     prefs,
@@ -368,8 +378,19 @@ function updatePrefs(input) {
   if ((next.auto || next.cloudVoice) && !hasGemini(settings.profiles))
     throw new Error('Connect Gemini first.');
   if (next.auto && next.provider === 'offline') next.provider = 'gemini';
-  if (current && ['auto', 'language', 'useMemory', 'routingMode'].some((k) => settings[k] !== next[k]))
+  if (
+    (current || agent?.queue.busy) &&
+    ['auto', 'language', 'useMemory', 'routingMode'].some((k) => settings[k] !== next[k])
+  )
     throw new Error('Cancel the current request first.');
+  if (
+    agent?.queue.busy &&
+    (next.desktop !== settings.desktop ||
+      next.browser !== settings.browser ||
+      next.routingMode !== settings.routingMode ||
+      next.auto !== settings.auto)
+  )
+    throw Error('Pause active tasks before changing controls or routing.');
   if (input.auto === true)
     for (const id of ['codex', 'hermes']) {
       if (detected[id] && !next.profiles[id])
@@ -390,6 +411,7 @@ function updatePrefs(input) {
   }
   if (settings.auto !== next.auto || settings.routingMode !== next.routingMode) models.thread = null;
   if (settings.browser && !next.browser) browser?.clearContext();
+
   if (current && (next.desktop !== settings.desktop || next.browser !== settings.browser)) cancel();
   if (next.mic !== settings.mic && view.phase === 'listening') cancel();
   if (!next.speaks && view.phase === 'speaking') {
@@ -438,6 +460,14 @@ function menu() {
         type: 'checkbox',
         checked: settings.miniPanel,
         click: () => updatePrefs({ miniPanel: !settings.miniPanel }),
+      },
+      { label: 'Task Center', click: () => openPanel('jobs') },
+      {
+        label: 'Stop all tasks',
+        click: () => {
+          agent?.queue.control({ op: 'stopAll' });
+          cancel();
+        },
       },
       { label: 'Stop task', enabled: !!current || !!speechId, click: cancel },
       {
@@ -529,6 +559,7 @@ function idle() {
   clearTimeout(ticker);
   render({ phase: 'idle' });
   clearTimeout(nextAlert);
+  if (agent?.queue.busy) publishJobs();
   if (pending.length && !locked && !exiting) nextAlert = setTimeout(drain, 500);
 }
 function panel(tab) {
@@ -536,6 +567,8 @@ function panel(tab) {
   send(main, 'studioPanel', tab);
 }
 function setAccess(input) {
+  for (const j of agent?.queue.list() || [])
+    if (['running', 'queued'].includes(j.status)) agent.queue.stop(j, 'paused');
   cancel();
   access(settings, input);
   if (!settings.browser) browser.clearContext();
@@ -785,15 +818,311 @@ function present({
     finish();
   }
 }
+let agent,
+  jobUpdate,
+  spokenAt = 0;
+function publishJobs() {
+  if (jobUpdate || exiting) return;
+  jobUpdate = setTimeout(() => {
+    jobUpdate = null;
+    if (!agent || locked || !settings.setup || exiting) return;
+    const q = agent.queue;
+    q.pump();
+    send(main, 'jobsChanged');
+    if (current || approval || speechId || view.phase === 'listening') return;
+    const review = q.approvals.values().next().value;
+    if (review) {
+      const { id, message, preview, image, job } = review;
+      shouldOverlay = true;
+      clearTimeout(ticker);
+      render({
+        phase: 'approval',
+        title: 'Review task',
+        id,
+        job,
+        message,
+        preview,
+        image,
+        large: !image && preview?.length > 500,
+      });
+      return;
+    }
+    const active = [...q.active.values()].filter((a) => !a.controller.signal.aborted);
+    if (!active.length) {
+      if (view.job) idle();
+      return;
+    }
+    if (active.some((a) => a.s.uncovered)) return;
+    const { j, s } = active[0];
+    const total = j.steps.length,
+      complete = j.steps.filter((x) => x.status === 'completed').length;
+    shouldOverlay = true;
+    clearTimeout(ticker);
+    render({
+      phase: 'working',
+      job: j.id,
+      query: j.query,
+      title: s.stage || s.title,
+      progress: {
+        jobs: new Set(active.map((x) => x.j.id)).size,
+        total,
+        i: s.id,
+        complete,
+        states: j.steps.map((x) => x.status),
+      },
+    });
+  }, 45);
+}
+function jobDone(j) {
+  if (exiting || locked || settings.project !== j.project) return;
+  const failed = j.status !== 'completed';
+  const completed = j.steps.filter((s) => s.status === 'completed');
+  const problem = j.steps.find((s) => s.error && s.status !== 'completed');
+  const text = failed
+    ? problem?.error || 'Review this task in Task Center.'
+    : j.steps.length === 1
+      ? completed[0].output.text
+      : (j.language === 'hinglish'
+          ? completed.length + ' steps poore ho gaye.'
+          : completed.length + ' steps completed.') +
+        ' ' +
+        (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
+  const entry = {
+    title: failed ? 'Task needs attention' : j.steps.length === 1 ? j.steps[0].title : 'Task complete',
+    query: j.query,
+    text,
+    failed,
+    detail: j.steps
+      .map(
+        (s) =>
+          s.title +
+          ' · ' +
+          (s.output?.text || s.error || s.status) +
+          (s.output?.detail ? '\n' + s.output.detail : ''),
+      )
+      .join('\n')
+      .slice(0, 20000),
+  };
+  if (
+    !current &&
+    !speechId &&
+    !approval &&
+    !agent.queue.approvals.size &&
+    !agent.queue.active.size &&
+    view.phase !== 'listening'
+  ) {
+    shouldOverlay = true;
+    present({ ...entry, silent: settings.quietMedia && j.steps.some((s) => /youtube/i.test(s.title)) });
+  } else {
+    history.unshift({ ...entry, time: Date.now() });
+    history.length = Math.min(50, history.length);
+    sync();
+  }
+  publishJobs();
+}
+function jobControl(text) {
+  if (!agent) return false;
+  const q = agent.queue;
+  const t = require('./planner')
+    .clean(text)
+    .replace(/[.!?]+$/, '');
+  if (/^(?:stop all(?: tasks)?|cancel all tasks|emergency stop|sab tasks band karo)$/i.test(t)) {
+    q.control({ op: 'stopAll' });
+    cancel();
+    return true;
+  }
+  if (/^(?:show |open )?(?:tasks|task center|task status|my jobs)$/i.test(t)) {
+    openPanel('jobs');
+    return true;
+  }
+  const control =
+    t.match(/^(pause|stop|cancel|resume|continue|retry) (?:the )?(.+?) (?:task|job|workflow)$/i) ||
+    t.match(
+      /^(pause|resume|continue|cancel) (?:the )?(research|shopping|download)(?: and keep playing the music)?$/i,
+    );
+  const redirect = t.match(/^(?:send (?:it|the link) to (.+?) instead|(.+?) ko nahi,? (.+?) ko bhejo)$/i);
+  const hold = /^(?:do not|don't|dont) send (?:it|that|the link)(?: yet)?$/i.test(t);
+  const second =
+    /^(?:send|choose|use) (?:the )?second (?:one|link|offer)(?: instead)?$|^doosra link bhejo$/i.test(t);
+  if (!control && !redirect && !hold && !second) return false;
+  const key = control?.[2]?.toLowerCase();
+  const matches = q
+    .list()
+    .filter(
+      (j) =>
+        !['completed', 'cancelled'].includes(j.status) &&
+        !j.saved &&
+        (control
+          ? ['this', 'current', 'my'].includes(key) ||
+            j.query.toLowerCase().includes(key) ||
+            j.steps.some((s) => s.tool === (key === 'shopping' ? 'shop' : key))
+          : j.steps.some((s) => s.tool === 'send' && !s.committed)),
+    );
+  const tellUser = (message) => {
+    openPanel('jobs');
+    send(main, 'jobNotice', message);
+  };
+  if (matches.length !== 1) {
+    tellUser('Choose the task you mean. No instructions changed.');
+    return true;
+  }
+  const j = matches[0];
+  if (control) {
+    const action = control[1].toLowerCase();
+    q.control({
+      id: j.id,
+      op: action === 'pause' ? 'pause' : ['stop', 'cancel'].includes(action) ? 'cancel' : 'resume',
+    });
+    return true;
+  }
+  if (!hold && j.steps.filter((s) => s.tool === 'send').length !== 1) {
+    tellUser('Choose a specific delivery to edit in Task Center.');
+    return true;
+  }
+  q.stop(j, 'paused');
+  if (!hold) {
+    const name = redirect?.[1] || redirect?.[3];
+    const delivery = j.steps.find((s) => s.tool === 'send' && !s.committed);
+    const person = j.steps[delivery.data.person];
+    const shop = j.steps[delivery.data.price];
+    if (second && shop?.output?.rows?.length > 1) {
+      shop.index = 1;
+      for (const s of j.steps.filter((s) => s.data.price === shop.id)) {
+        s.status = 'queued';
+        delete s.output;
+        delete s.draft;
+      }
+    } else if (name && person && name.length <= 80) {
+      const index = j.query.lastIndexOf(person.data.name);
+      if (index < 0 || /[\n,;]/.test(name)) {
+        tellUser('Use Edit in Task Center to change the contact.');
+        return true;
+      }
+      const replacement = j.query.slice(0, index) + name + j.query.slice(index + person.data.name.length);
+      const parsed = require('./planner').build(replacement, settings).steps;
+      if (parsed[person.id]?.data.name !== name || parsed[delivery.id]?.tool !== 'send') {
+        tellUser('Use Edit in Task Center to change the contact.');
+        return true;
+      }
+      j.query = replacement;
+      person.data.name = name;
+      person.status = 'queued';
+      delete person.output;
+      delete delivery.draft;
+    } else {
+      tellUser('Review the paused task before changing it.');
+      return true;
+    }
+    q.save(j);
+  }
+  tellUser('Task paused. Review the remaining steps and resume when ready.');
+  return true;
+}
+function startJobs() {
+  const { Agent } = require('./agent');
+  agent = new Agent({
+    settings,
+    library,
+    workspace,
+    browser,
+    models,
+    dataDir,
+    vault,
+    save,
+    notify: publishJobs,
+    done: jobDone,
+    blocked: () => exiting || locked || !settings.setup || !!current,
+    context: (signal) => ({
+      signal,
+      utility,
+      workspace,
+      desktop,
+      panel,
+      open: openPanel,
+      capture,
+      tavily: settings.tavilyKey ? () => vault.open(settings.tavilyKey) : null,
+      decode: (...args) => studio.decode(...args),
+      uncover: async () => {
+        const active = [...agent.queue.active.values()].find((a) => a.controller.signal === signal);
+        if (active) active.s.uncovered = true;
+        hide();
+        if (main.isFocused()) main.hide();
+        await delay(180);
+        signal.throwIfAborted();
+      },
+    }),
+    show: (a, signal) => studio.show(a, signal),
+    exportArtifact: (...args) => studio.exportArtifact(...args),
+  });
+  agent.queue.wake();
+  setInterval(() => {
+    if (
+      !view.job ||
+      view.phase !== 'working' ||
+      !settings.updates ||
+      !settings.speaks ||
+      locked ||
+      speechId ||
+      aside ||
+      current ||
+      !agent.queue.active.size ||
+      Date.now() - spokenAt < 25000
+    )
+      return;
+    spokenAt = Date.now();
+    aside = randomUUID();
+    const { complete, total } = view.progress;
+    const text =
+      settings.language === 'hinglish'
+        ? total + ' mein se ' + complete + ' steps poore hue.'
+        : complete + ' of ' + total + ' steps completed. ' + view.title + '.';
+    render({ ...view, aside: text });
+    send(audio, 'suspend', { interrupt: settings.interrupt });
+    localSpeak([text], aside);
+  }, 10000).unref();
+}
+
 async function submit(raw, voice = false, follow = false, editing = false) {
   if (exiting || locked || !settings.setup) return;
-  if (current) {
-    if (voice) send(audio, 'suspend', { interrupt: settings.interrupt });
-    return;
-  }
   const query = (settings.language === 'hinglish' ? roman(raw) : String(raw)).trim().slice(0, 12000);
   if (!query) return;
 
+  if (voice) send(audio, 'reset');
+  if (agent && !require('./tasks').hasSecret(query)) {
+    try {
+      if (jobControl(query)) {
+        if (view.phase === 'listening') idle();
+        publishJobs();
+        return;
+      }
+      const multiple = require('./planner').isMulti(query);
+      const familiar =
+        multiple && require('./tasks').sequence(query, settings.language)?.scope === 'sequence';
+      if (!editing && (current || agent.queue.busy || (multiple && !familiar))) {
+        if (/^(stop|cancel|bas karo|ruko)$/i.test(query.trim())) {
+          if (current) cancel();
+          else {
+            const a = agent.queue.active.values().next().value;
+            if (a) agent.queue.stop(a.j, 'cancelled');
+          }
+          return;
+        }
+        if (!current && !approval && view.phase !== 'approval') cancel();
+        else if (view.phase === 'listening') idle();
+        agent.queue.submit(query, { follow });
+        return;
+      }
+      if (editing && agent.queue.busy) {
+        openPanel('jobs');
+        send(main, 'jobNotice', 'Pause running jobs before editing the active preview.');
+        return;
+      }
+    } catch (e) {
+      openPanel('jobs');
+      send(main, 'jobNotice', e.message);
+      return;
+    }
+  }
   if (require('./tasks').hasSecret(query)) {
     cancel();
     shouldOverlay = voice || !main.isFocused();
@@ -809,7 +1138,7 @@ async function submit(raw, voice = false, follow = false, editing = false) {
   const task = (current = new AbortController());
   const { signal } = task;
   shouldOverlay = voice || !main.isVisible() || !main.isFocused();
-  send(audio, 'suspend', { interrupt: settings.interrupt && voice });
+  if (!agent) send(audio, 'suspend', { interrupt: settings.interrupt && voice });
   let title = 'Jarvis';
   try {
     let item = contextual(plan(query, settings.provider, settings.language), query, { library, browser });
@@ -948,6 +1277,8 @@ async function submit(raw, voice = false, follow = false, editing = false) {
     current = null;
     clearTimeout(ticker);
     present({ title, query, text: e.message || 'I could not complete that request.', failed: true });
+  } finally {
+    publishJobs();
   }
 }
 function logTask(task, outcome) {
@@ -972,6 +1303,7 @@ function alertUser(item) {
 
 function selectProject(name, create) {
   if (!workspace) throw new Error('Workspace unavailable.');
+  if (agent?.queue.busy) throw Error('Pause running tasks before switching projects.');
   const project = workspace.select(name, create);
   if (project !== settings.project) {
     studio?.close();
@@ -980,6 +1312,7 @@ function selectProject(name, create) {
     history = [];
     browser.clearContext();
     models.switchProject();
+    publishJobs();
     sync();
   }
 }
@@ -1015,7 +1348,8 @@ async function handle(win, name, arg) {
         if (settings.interrupt && settings.mic && !locked && (current || speechId)) cancel();
         return;
       case 'wake':
-        if (!settings.setup || locked || current || !settings.mic || speechId) return;
+        if (!settings.setup || locked || approval || view.phase === 'approval' || !settings.mic || speechId)
+          return;
         clearTimeout(ticker);
         shouldOverlay = true;
         render({ phase: 'listening', query: '', follow: arg?.follow === true });
@@ -1040,6 +1374,7 @@ async function handle(win, name, arg) {
       case 'finished':
         if (aside && arg.token === aside) {
           aside = null;
+          if (!current && !speechId) send(audio, 'reset');
           if (view.aside) render({ ...view, aside: '' });
           return;
         }
@@ -1065,7 +1400,18 @@ async function handle(win, name, arg) {
   if (name === 'dashboard') return openPanel();
   if (name === 'dismissPanel' && view.phase === 'idle' && settings.setup && !locked)
     return updatePrefs({ miniPanel: false });
+  if (name === 'jobPanel') return openPanel('jobs');
+  if (name === 'cancel' && view.job && agent) {
+    const job = agent.queue.get(view.job);
+    if (['queued', 'running'].includes(job.status)) agent.queue.stop(job, 'cancelled');
+    cancel();
+    return;
+  }
   if (name === 'cancel') return cancel();
+  if (name === 'approve' && view.job && view.id === arg?.id && !locked) {
+    agent?.queue.approvals.get(arg.id)?.finish(arg.ok === true);
+    return;
+  }
   if (name === 'approve' && approval && approval.id === arg?.id) {
     approval.resolve(arg.ok === true);
     return;
@@ -1107,6 +1453,20 @@ async function handle(win, name, arg) {
     case 'permissions':
       if (!locked && settings.setup) setAccess(arg);
       return;
+    case 'jobCopy': {
+      if (!agent || locked || !settings.setup) throw Error('Task Center unavailable.');
+      const step = agent.queue.get(arg.id).steps[arg.step];
+      if (!step?.draft || step.receipt) throw Error('No pending link.');
+      clipboard.writeText(step.draft);
+      return;
+    }
+    case 'jobs': {
+      if (!agent || locked || !settings.setup) throw Error('Task Center unavailable.');
+      if (arg.op === 'stopAll') cancel();
+      const data = await agent.control(arg);
+      if (['options', 'discord'].includes(arg.op)) sync();
+      return data;
+    }
     case 'tavily':
       if (locked || !settings.setup) throw Error('Unlock Jarvis first.');
       if (arg && !/^[!-~]{5,1024}$/.test(arg)) throw Error('Check your Tavily key.');
@@ -1140,7 +1500,8 @@ async function handle(win, name, arg) {
       return;
     }
     case 'voicePreview':
-      if (!settings.setup || locked || current) throw new Error('Finish your request first.');
+      if (!settings.setup || locked || current || agent?.queue.busy)
+        throw new Error('Finish your request first.');
       if (settings.cloudVoice && settings.auto && settings.routingMode === 'local')
         throw Error('Local Auto disables cloud speech. Select a Windows voice to preview.');
       cancel();
@@ -1169,7 +1530,10 @@ async function handle(win, name, arg) {
       if (arg.op === 'previous') return workspace.previous(arg);
       if (arg.op === 'purge') return workspace.clearVersions(arg);
       if (arg.op === 'read') return workspace.read(arg.name);
-      if (arg.op === 'save') return workspace.save(arg);
+      if (arg.op === 'save') {
+        enabled(settings, 'files');
+        return workspace.save(arg);
+      }
       if (arg.op === 'folder') {
         const result = await shell.openPath(workspace.folder());
         if (result) throw new Error('Could not open the project folder.');
@@ -1220,7 +1584,7 @@ async function handle(win, name, arg) {
     case 'forget':
     case 'activate':
     case 'reset':
-      if (current) throw new Error('Finish or cancel the current task first.');
+      if (current || agent?.queue.busy) throw new Error('Finish or cancel the current task first.');
       if (name === 'configure') {
         gate(settings.profiles, arg);
         if (arg.id === 'nvidia') {
@@ -1299,7 +1663,7 @@ function init() {
       settings,
       submit,
       panel,
-      busy: () => !!current,
+      busy: () => !!current || !!agent?.queue.busy,
     });
   }
   agents
@@ -1376,6 +1740,7 @@ function init() {
     if (!settings.setup || !process.argv.includes('--background')) openPanel();
     dashboardReady = true;
     utility = new Utilities({ dataDir, onAlert: alertUser });
+    if (workspace) startJobs();
     sync();
   });
   if (windows) {
@@ -1384,9 +1749,14 @@ function init() {
     menu();
   }
   panelShortcut = globalShortcut.register('Control+Alt+Shift+Down', () => openPanel());
+  globalShortcut.register('Control+Alt+Shift+Escape', () => {
+    agent?.queue.control({ op: 'stopAll' });
+    cancel();
+  });
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    agent?.queue.suspend();
     studio?.close();
     library?.reset();
     browser.clearContext();
@@ -1397,11 +1767,14 @@ function init() {
   });
   powerMonitor.on('unlock-screen', () => {
     locked = false;
+    agent?.queue.wake();
     restPanel();
     applyAudio();
     drain();
   });
+  powerMonitor.on('suspend', () => agent?.queue.suspend());
   powerMonitor.on('resume', () => {
+    if (!locked) agent?.queue.wake();
     restPanel();
     if (settings.mic && !locked) applyAudio();
   });
@@ -1410,6 +1783,7 @@ app.on('before-quit', (e) => {
   if (exiting || !browser) return;
   e.preventDefault();
   exiting = true;
+  agent?.queue.suspended === false && agent.queue.suspend();
   studio?.close();
   globalShortcut.unregisterAll();
   tray?.destroy();

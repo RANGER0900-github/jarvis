@@ -8,7 +8,7 @@ const safe = (value) =>
   );
 const icon = (name) => '<svg aria-hidden="true"><use href="icons.svg#' + name + '"/></svg>';
 const systemMotion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-const panels = ['home', 'commands', 'settings', 'activity', 'connect', 'workspace', 'setup'];
+const panels = ['home', 'jobs', 'commands', 'settings', 'activity', 'connect', 'workspace', 'setup'];
 const orb = new Orb($('orb')),
   intro = new Orb($('intro'));
 let snapshot,
@@ -305,6 +305,7 @@ function go(id) {
   if (page === 'workspace') void loadWorkspace();
   if (page === 'connect') editor(snapshot.geminiReady ? snapshot.prefs.provider : 'gemini');
   if (page === 'settings') preferences();
+  if (page === 'jobs') window.refreshJobs?.();
   if (page === 'activity') activity();
   if (page === 'commands') directory();
   if (page === 'home') waves();
@@ -373,14 +374,15 @@ function status() {
 const busy = () => ['working', 'speaking', 'approval', 'listening'].includes(view.phase);
 function talkButton() {
   const typed = Boolean($('query').value.trim());
-  const label = busy()
-    ? 'Stop'
-    : typed
-      ? 'Send'
-      : snapshot.prefs.mic
-        ? 'Start listening'
-        : 'Microphone settings';
-  $('talk').innerHTML = icon(busy() ? 'CircleStop' : typed ? 'ArrowUp' : 'Mic');
+  const label =
+    busy() && !typed
+      ? 'Stop'
+      : typed
+        ? 'Send'
+        : snapshot.prefs.mic
+          ? 'Start listening'
+          : 'Microphone settings';
+  $('talk').innerHTML = icon(busy() && !typed ? 'CircleStop' : typed ? 'ArrowUp' : 'Mic');
   $('talk').title = label;
   $('talk').setAttribute('aria-label', label);
   $('art').title = busy() ? 'Stop' : 'Start listening';
@@ -401,7 +403,11 @@ function display() {
       break;
     case 'working':
       title =
-        (view.progress ? view.progress.i + 1 + ' / ' + view.progress.total + ' · ' : '') + view.title + '…';
+        (view.progress
+          ? (view.progress.complete ?? view.progress.i + 1) + ' / ' + view.progress.total + ' · '
+          : '') +
+        view.title +
+        '…';
       sub = safe(view.aside || view.query);
       break;
     case 'approval':
@@ -1001,13 +1007,13 @@ $('query').oninput = talkButton;
 $('ask').onsubmit = async (e) => {
   e.preventDefault();
   const prompt = $('query').value.trim() || (!$('attached').hidden ? 'Analyze this file' : '');
-  if (busy() || !prompt) return startListening();
+  if (!prompt) return startListening();
   $('query').value = '';
   talkButton();
   await call('request', prompt);
 };
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
     $('switcher').hidden = true;
     if (busy()) call('cancel');
     else if (page !== 'home') go('home');

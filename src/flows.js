@@ -588,11 +588,14 @@ async function run(item, ctx, approve) {
     const input = item.input || (item.link || selected ? { url: item.link || selected.url } : null);
     if (!input) throw Error('Use the attachment button to choose a file, or include a public link.');
     if (item.download) {
+      enabled(settings, 'files');
+      enabled(settings, 'downloads');
       enabled(settings, 'media');
       enabled(settings, 'research');
       const file = await media.load(input, signal);
       if (!file.bytes) throw Error('Public YouTube links are for analysis only.');
       signal.throwIfAborted();
+      ctx.beforeWrite?.();
       const out = lib.export('Media', media.formats[file.type], file.bytes);
       return { text: 'Media saved in your project.', detail: out, private: true };
     }

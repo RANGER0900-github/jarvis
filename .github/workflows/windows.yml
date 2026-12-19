@@ -35,7 +35,7 @@ jobs:
       - name: Test setup, Windows key storage, sample playback and compact panel
         env:
           JARVIS_ELECTRON_TEST: "1"
-        run: node --test test/setup-electron.test.js
+        run: node --test --test-concurrency=1 test/setup-electron.test.js test/jobs-electron.test.js
       - name: Build the Windows x64 installer
         env:
           ELECTRON_BUILDER_COMPRESSION_LEVEL: 2

@@ -271,6 +271,8 @@ async function execute(item, ctx) {
     case 'hint':
       return { text: item.message };
     case 'workspace':
+      if (['create', 'save', 'write', 'code', 'last', 'edit'].includes(action.op))
+        require('./library').enabled(settings, 'files');
       return workspaceRequest(action, ctx, approve);
     case 'model': {
       const id = item.provider || settings.provider;

@@ -21,6 +21,11 @@
     media: 'Media analysis & downloads',
     cloud: 'Configured cloud services',
     agentTools: 'External agents',
+    background: 'Parallel background jobs',
+    messaging: 'Discord messaging',
+    files: 'File writes & exports',
+    downloads: 'Public file downloads',
+    recovery: 'Automatic task recovery',
   };
   const row = (title, desc, control) =>
     '<div class="hubRow"><div><b>' +

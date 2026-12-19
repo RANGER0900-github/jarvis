@@ -1,3 +1,11 @@
+# Jarvis 4.2 verification
+
+The [Task Center tests](../test/jobs.test.js) cover 1,000 generated English and Roman Hinglish command variations, 5,000 two-step jobs, 1,000 recovery records, 500 permission checks, parallel resource limits, project boundaries and conditional delivery. The load test advances a simulated clock by eight hours. It does not measure an eight-hour real-world session. Retailer responses and Discord calls use fixtures. The isolated browser test runs when a local Chromium executable is available. It checks cleanup with an edited tab and an unrelated tab.
+
+The [Electron test](../test/jobs-electron.test.js) starts with a fresh temporary profile, writes and reads an actual PDF, saves a workflow, exercises the Assistant input and task controls, restarts, verifies persistence and declines a file write. The Windows workflow runs this test with Windows key storage. The Linux version substitutes a test vault. The [Windows build](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml) also checks installation, executable contents and uninstallation.
+
+**Manual checks remaining** include physical Windows 10 and 11 devices, real microphones, long-running sessions under load, public retailer coverage and a consented Discord bot delivery. A successful test run does not guarantee recognition accuracy or site availability. See the [Task Center guide](tasks.md).
+
 # Jarvis 4.1 verification
 
 The [Windows workflow](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml) includes a separate Electron test for interrupted setup, Windows key storage, voice samples, small windows and the compact panel. The test uses a temporary profile, synthetic keys, simulated model responses and a simulated screen lock. Its startup registration call is stubbed. It checks audio decoding and playback events. Physical speakers, microphones, multi-monitor scaling and Windows 10/11 sign-in behavior still require hardware checks.

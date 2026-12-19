@@ -148,6 +148,7 @@ async function workspaceRequest(action, ctx, approve) {
         'Save a ' + action.scope + ' memory' + (action.scope === 'project' ? ' for ' + w.active : '') + '?',
         action.text,
       );
+      ctx.beforeWrite?.();
       w.remember(action.scope, action.text);
       return { text: 'Memory saved.' };
     case 'list': {
@@ -196,6 +197,7 @@ async function workspaceRequest(action, ctx, approve) {
     text || '(empty file)',
   );
   ctx.signal.throwIfAborted();
+  ctx.beforeWrite?.();
   w.save({ ...file, text });
   return {
     text: 'Saved ' + file.name + ' in ' + w.active + '.',
