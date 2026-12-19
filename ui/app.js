@@ -304,7 +304,10 @@ function go(id) {
   $(page).scrollTop = 0;
   if (page === 'workspace') void loadWorkspace();
   if (page === 'connect') editor(snapshot.geminiReady ? snapshot.prefs.provider : 'gemini');
-  if (page === 'settings') preferences();
+  if (page === 'settings') {
+    window.loadUsageLimits?.();
+    preferences();
+  }
   if (['home', 'settings', 'connect', 'activity'].includes(page)) window.refreshConversation?.();
   if (page === 'activity') activity();
   if (page === 'commands') directory();

@@ -104,8 +104,10 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await main.click('#discordSettings summary');
       await main.waitForSelector('#botForm input');
       await main.click('nav [data-page=settings]');
+      assert.equal(await main.inputValue('#jobOptions [name=calls]'), '12');
       await main.click('.integration:has(#jobOptions) summary');
       await main.selectOption('#jobOptions [name=mode]', 'balanced');
+      assert.equal(await main.inputValue('#jobOptions [name=mode]'), 'balanced');
       await main.click('#jobOptions button');
       await main.waitForFunction(() => snapshot.prefs.jobMode === 'balanced');
       await app.close();
