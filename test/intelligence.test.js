@@ -109,3 +109,14 @@ test('activity learns allowlisted app transitions only, expires and enforces coo
   assert.equal(patterns.claim(trigger, now + 30000), false);
   assert.deepEqual(patterns.list(now + 31 * 86400000), []);
 });
+test('focus, speech style, notification limits and disabling suggestions', () => {
+  const { command, direction, tone } = require('../src/personality');
+  const { suggest } = require('../src/initiative');
+  assert.equal(command('focus mode for two hours', 0).focusUntil, 7200000);
+  assert.match(direction({ personality: 'professional', noSir: true }), /professional.*honorifics/);
+  assert.equal(tone({ tone: 'calm', adaptiveVoice: true }, true), 'gentle');
+  const now = +new Date(2026, 1, 5, 15);
+  const ctx = { now, activeSince: now - 3600000, idleSeconds: 4 };
+  for (const config of [{ breaks: false }, { quietStart: 14, quietEnd: 16 }])
+    assert.equal(suggest({ ...ctx, settings: { proactive: true, ...config } }), undefined);
+});

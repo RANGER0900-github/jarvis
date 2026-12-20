@@ -256,3 +256,10 @@
 #excludedApps {
   width: 52%;
 }
+.socialChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}

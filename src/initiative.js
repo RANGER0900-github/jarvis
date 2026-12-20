@@ -24,7 +24,7 @@ function suggest({
       idleSeconds >= 90 ||
       now - activeSince < 5 * minute ||
       now < state.until ||
-      (today && state.count >= 3))
+      (today && state.count >= (p.frequency || 3)))
   )
     return;
   const hi = p.language === 'hinglish';
@@ -38,7 +38,7 @@ function suggest({
       labels: [label, hi ? 'Baad mein' : 'Later', hi ? 'Aaj nahi' : 'Quiet today'],
     };
   }
-  if (!preview && h >= 1 && h < 4 && (!today || !state.night)) {
+  if (!preview && p.nights !== false && h >= 1 && h < 4 && (!today || !state.night)) {
     return offer(
       'night',
       'Sir, it’s ' +
@@ -51,7 +51,9 @@ function suggest({
       'quiet',
     );
   }
-  if (!preview && (h < 8 || h >= 23)) return;
+  const start = p.quietStart ?? 23,
+    end = p.quietEnd ?? 8;
+  if (!preview && (start > end ? h >= start || h < end : h >= start && h < end)) return;
   if (!preview && pattern?.mode === 'suggest' && pattern.expires > now) {
     return {
       ...offer(
@@ -66,6 +68,7 @@ function suggest({
   }
   if (
     !preview &&
+    p.exportsEnabled !== false &&
     artifact &&
     p.files !== false &&
     p.projectTools !== false &&
@@ -86,12 +89,16 @@ function suggest({
       version: artifact.version,
     };
   }
-  if (!preview && now - activeSince < 50 * minute) return;
+  if (!preview && (p.breaks === false || now - activeSince < 50 * minute)) return;
   return offer(
     'break',
     preview
       ? 'Sir, would you like a five-minute break timer?'
-      : 'Sir, you’ve been active for a while. Want a five-minute break timer?',
+      : p.personality === 'friendly'
+        ? 'Even my circuits could use a stretch. Five-minute break?'
+        : p.personality === 'professional'
+          ? 'Start a five-minute break timer?'
+          : 'Sir, you’ve been active for a while. Want a five-minute break timer?',
     'Sir, paanch minute ka break timer laga doon?',
     hi ? 'Timer lagao' : 'Start timer',
     'timer',

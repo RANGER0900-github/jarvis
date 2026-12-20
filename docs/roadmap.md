@@ -11,3 +11,7 @@ The clarification and verification preview includes question cards, verified out
 ## 4.6.0 · Learn local app routines by invitation
 
 Enable Activity awareness in Settings to recognize repeated app pairs across Calculator, File Explorer, Paint and Notepad. The project remembers only supported app identifiers and times. Automatic opening requires a specific enabled routine and Full access. Use Personal check-ins for suggestions.
+
+## 4.7.0 · Focus, personality and voice interruption
+
+Choose a style, quiet hours, captions and check-in categories in Settings. Try “focus mode for two hours” or “stop calling me Sir”. With Interrupt by voice on, say Jarvis and your correction together. Replies that contain the wake word use the local stop detector to reduce echoes.

@@ -65,7 +65,7 @@ const options = {
   interrupt: [
     'AudioLines',
     'Interrupt by voice · Beta',
-    'Say “Jarvis stop” or “Jarvis bas” in Hinglish during a reply. Uses a local stop detector.',
+    'Say “Jarvis” and your correction during a reply. Recognition stays local. Use “Jarvis stop” for silence.',
   ],
   quietMedia: [
     'Headphones',

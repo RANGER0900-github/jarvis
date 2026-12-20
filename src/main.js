@@ -98,6 +98,18 @@ Object.assign(defaults, {
   summaries: true,
   updates: true,
   proactive: false,
+  personality: 'jarvis',
+  noSir: false,
+  shortReplies: false,
+  breaks: true,
+  nights: true,
+  exportsEnabled: true,
+  frequency: 3,
+  quietStart: 23,
+  quietEnd: 8,
+  focusUntil: 0,
+  adaptiveVoice: true,
+  captionsOnly: false,
   awareness: false,
   excludedApps: [],
   imageModel: 'auto',
@@ -366,6 +378,7 @@ function updatePrefs(input) {
   const next = { ...settings };
   for (const k of ['mic', 'browser', 'desktop', 'speaks', 'motion', 'startup', 'miniPanel'])
     if (typeof input[k] === 'boolean') next[k] = input[k];
+  require('./personality').prefs(input, next);
   if (typeof input.awareness === 'boolean') next.awareness = input.awareness;
   if (typeof input.excludedApps === 'string')
     next.excludedApps = input.excludedApps
@@ -620,6 +633,8 @@ function scheduleProgress(task, item) {
     if (
       view.phase === 'working' &&
       settings.updates &&
+      !quietNow() &&
+      !settings.captionsOnly &&
       settings.speaks &&
       !locked &&
       !(settings.quietMedia && item.action?.kind === 'youtube')
@@ -642,9 +657,9 @@ function scheduleProgress(task, item) {
       render({ ...view, aside: line });
       localSpeak([line], aside);
     }
-    progressTimer = setTimeout(tick, 25000);
+    progressTimer = setTimeout(tick, 45000);
   };
-  progressTimer = setTimeout(tick, 8000);
+  progressTimer = setTimeout(tick, 15000);
 }
 function cancel() {
   offer = null;
@@ -818,6 +833,10 @@ function present({
   quick,
 }) {
   if (!invitation) offer = null;
+  if (!preview && (quietNow() || settings.captionsOnly)) silent = true;
+  if (!tone && !preview) tone = require('./personality').tone(settings, failed, invitation);
+  if (invitation && (settings.noSir || settings.personality === 'professional'))
+    text = text.replace(/^Sir, /, '').replace(/^./, (v) => v.toUpperCase());
   if (settings.language === 'hinglish') {
     text = reply(text, title);
     if (detail) detail = roman(detail);
@@ -842,7 +861,7 @@ function present({
   if (!silent && (settings.speaks || preview) && (audioReady || windows) && sentences.length) {
     speechId = randomUUID();
     render({ ...entry, phase: 'speaking' });
-    send(audio, 'suspend', { interrupt: settings.interrupt && !preview });
+    send(audio, 'suspend', { interrupt: settings.interrupt && !preview, barge: !/\bjarvis\b/i.test(script) });
     void speakReply(sentences, speechId, allowCloud, script, tone);
     ticker = setTimeout(() => finish(true), 185000);
   } else {
@@ -1382,7 +1401,11 @@ function startJobs() {
       aside ||
       current ||
       !agent.queue.active.size ||
-      Date.now() - spokenAt < 25000
+      quietNow() ||
+      settings.captionsOnly ||
+      Date.now() - Math.min(...[...agent.queue.active.values()].map((a) => a.s.started || Date.now())) <
+        15000 ||
+      Date.now() - spokenAt < 45000
     )
       return;
     spokenAt = Date.now();
@@ -1393,7 +1416,7 @@ function startJobs() {
         ? total + ' mein se ' + complete + ' steps poore hue.'
         : complete + ' of ' + total + ' steps completed. ' + view.title + '.';
     render({ ...view, aside: text });
-    send(audio, 'suspend', { interrupt: settings.interrupt });
+    send(audio, 'suspend', { interrupt: settings.interrupt, barge: true });
     localSpeak([text], aside);
   }, 10000).unref();
 }
@@ -1404,6 +1427,26 @@ async function submit(raw, voice = false, follow = false, editing = false) {
   if (!query) return;
 
   if (voice) send(audio, 'reset');
+  if (!editing) {
+    try {
+      const change = require('./personality').command(query);
+      if (change) {
+        if (view.invitation) cancel();
+        updatePrefs(change);
+        respondInPlace(
+          change.focusUntil
+            ? 'Focus mode until ' + new Date(change.focusUntil).toLocaleTimeString()
+            : settings.language === 'hinglish'
+              ? 'Theek hai, yaad rakhunga.'
+              : 'Preferences updated.',
+        );
+        return;
+      }
+    } catch (e) {
+      respondInPlace(e.message);
+      return;
+    }
+  }
   if (!editing && /^delete (?:all )?learned habits[.!]?$/i.test(query) && patterns && settings.projectTools) {
     patterns.forget();
     respondInPlace('Learned routines removed from this project.');
@@ -1688,6 +1731,17 @@ async function handle(win, name, arg) {
         sync();
         return;
       case 'interrupt':
+        if (settings.interrupt && settings.mic && !locked && (arg === 'listen' || aside)) {
+          clearTimeout(ticker);
+          stopAside();
+          speaker.stop();
+          speechId = null;
+          cloudRequest?.abort();
+          cloudRequest = null;
+          followPending = false;
+          if (arg !== 'listen') idle();
+          return;
+        }
         if (settings.interrupt && settings.mic && !locked && (current || speechId)) {
           const invitation = offer;
           cancel();
@@ -1716,7 +1770,8 @@ async function handle(win, name, arg) {
         if (speechId && speechId === arg.token) tell('level', arg.energy);
         return;
       case 'caption':
-        if (speechId && arg.token === speechId) render({ ...view, caption: arg.text });
+        if (speechId && arg.token === speechId)
+          render({ ...view, caption: arg.text, at: arg.at, length: arg.length });
         return;
       case 'finished':
         if (aside && arg.token === aside) {

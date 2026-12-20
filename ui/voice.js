@@ -120,8 +120,13 @@
           return false;
         }
         this.stream = stream;
-        stream.getAudioTracks()[0].onended = () =>
-          fail('Microphone disconnected. Reconnect it and try again.');
+        this.disconnected = false;
+        stream.getAudioTracks()[0].onended = () => {
+          if (current()) {
+            this.disconnected = true;
+            fail('Microphone disconnected. Reconnect it and try again.');
+          }
+        };
         const ctx = (this.context = new AudioContext({ sampleRate: RATE }));
         const load = (model) =>
           new Promise((resolve, reject) => {
@@ -170,6 +175,7 @@
     }
 
     stop(message) {
+      this.barge = false;
       this.stopInterrupt();
       this.generation++;
       clearTimeout(this.timeout);
@@ -193,7 +199,17 @@
       this.interruptRec?.remove();
       this.interruptRec = null;
     }
-    suspend(flag, interrupt = false) {
+    suspend(flag, interrupt = false, barge = false) {
+      // During speech keep only the offline wake recognizer active. Reuse the
+      // same bounded post-wake buffer used when the assistant is idle.
+      if (flag && interrupt && barge && this.model && this.state === 'ready' && this.onInterrupt) {
+        this.stopInterrupt();
+        this.suspended = false;
+        this.barge = true;
+        this.reset();
+        return;
+      }
+      this.barge = false;
       this.stopInterrupt();
       if (this.suspended !== flag) {
         this.suspended = flag;
@@ -344,6 +360,10 @@
       // Replay only the audio following the name, including words spoken
       // while the wake detector was deciding. The short buffer stays in RAM.
       const recent = this.recent;
+      if (this.barge) {
+        this.barge = false;
+        this.onInterrupt('listen');
+      }
       if (!this.arm()) return;
       this.rec.acceptWaveformFloat(new Float32Array(3200), RATE);
       let skip = recent.length * recent[0].length - tail;

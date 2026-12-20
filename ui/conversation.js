@@ -264,6 +264,13 @@
       window.refreshConversation();
     }
     if (name === 'sync') {
+      for (const el of document.querySelectorAll('[data-social]')) {
+        const v = value.prefs[el.dataset.social];
+        if (el.type === 'checkbox') el.checked = !!v;
+        else if (el !== document.activeElement) el.value = v;
+      }
+      $('focusToggle').textContent =
+        value.prefs.focusUntil > Date.now() ? 'End focus session' : 'Focus for an hour';
       $('proactive').checked = !!value.prefs.proactive;
       $('awareness').checked = !!value.prefs.awareness;
       if (document.activeElement !== $('excludedApps'))
@@ -314,6 +321,18 @@
     call('prefs', { awareness: e.target.checked }).catch((e) => msg(e.message));
   $('excludedApps').onchange = (e) =>
     call('prefs', { excludedApps: e.target.value }).catch((e) => msg(e.message));
+  $('manners').onchange = (e) => {
+    const el = e.target;
+    if (!el.dataset.social || !el.reportValidity()) return;
+    call('prefs', {
+      [el.dataset.social]:
+        el.type === 'checkbox' ? el.checked : el.type === 'number' ? el.valueAsNumber : el.value,
+    }).catch((err) => msg(err.message));
+  };
+  $('focusToggle').onclick = () =>
+    call('prefs', { focusUntil: snapshot.prefs.focusUntil > Date.now() ? 0 : Date.now() + 3600000 }).catch(
+      (err) => msg(err.message),
+    );
   $('proactive').onchange = async (e) => {
     try {
       await call('prefs', { proactive: e.target.checked });

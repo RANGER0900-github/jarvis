@@ -116,6 +116,17 @@ function render(view) {
       : phase === 'working'
         ? view.aside || query
         : caption || text || '';
+  if (
+    phase === 'speaking' &&
+    caption &&
+    Number.isInteger(view.at) &&
+    view.length > 0 &&
+    line.textContent === caption
+  ) {
+    const mark = document.createElement('mark');
+    mark.textContent = caption.slice(view.at, view.at + view.length);
+    line.replaceChildren(caption.slice(0, view.at), mark, caption.slice(view.at + view.length));
+  }
   $('excerpt').textContent = preview || '';
   $('excerpt').scrollTop = 0;
   line.scrollTop = phase === 'listening' ? line.scrollHeight : 0;

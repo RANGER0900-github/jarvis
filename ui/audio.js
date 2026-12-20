@@ -9,7 +9,10 @@ const mic = new Voice({
   hindiUrl: new URL('/assets/hindi.tar.gz', location.href).href,
   modelUrl: new URL('/assets/voice.tar.gz', location.href).href,
   onWake: (follow) => send('wake', { follow }),
-  onInterrupt: () => send('interrupt'),
+  onInterrupt: (mode) => {
+    stop();
+    send('interrupt', mode);
+  },
   onState: (state, message) => send('state', { state, message }),
   onPartial: (text) => send('partial', text),
   onCommand: (text, follow) => {
@@ -109,6 +112,15 @@ function speak({ sentences, token }) {
     send('caption', { token, text: sentence });
     utterance = new SpeechSynthesisUtterance(sentence);
     utterance.voice = voice;
+    utterance.onboundary = (event) => {
+      if (id === reading && event.name === 'word')
+        send('caption', {
+          token,
+          text: sentence,
+          at: event.charIndex,
+          length: event.charLength || sentence.slice(event.charIndex).match(/^\S+/)?.[0] || 0,
+        });
+    };
     utterance.rate = options.rate || 1;
     utterance.onend = step;
     utterance.onerror = () => end(true);
@@ -118,6 +130,12 @@ function speak({ sentences, token }) {
   if (!voice) return end(true);
   step();
 }
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  if (options.mic && mic.state === 'error' && mic.disconnected) {
+    mic.disconnected = false;
+    void mic.start();
+  }
+});
 if (globalThis.speechSynthesis) speechSynthesis.onvoiceschanged = listVoices;
 window.jarvis.listen((what, data) => {
   switch (what) {
@@ -138,7 +156,7 @@ window.jarvis.listen((what, data) => {
       mic.arm(data?.follow);
       break;
     case 'suspend':
-      mic.suspend(true, data?.interrupt);
+      mic.suspend(true, data?.interrupt, data?.barge);
       break;
     case 'reset':
       stop();

@@ -354,3 +354,23 @@ test('interruption accepts only a confident two-word stop and never submits dict
   assert.equal(voice.arm(), true);
   assert.equal(voice.follow, false);
 });
+test('continuous wake during speech stops playback before replaying only the correction', async (t) => {
+  const { voice, mic, commands, wake } = harness(t);
+  let stops = 0;
+  voice.onInterrupt = (mode) => {
+    assert.equal(mode, 'listen');
+    assert.equal(wake.length, 0);
+    stops++;
+  };
+  await voice.start();
+  voice.suspend(true, true, true);
+  const listener = voice.rec;
+  mic(17);
+  listener.emit({ result: [name] });
+  assert.equal(stops, 1);
+  assert.equal(voice.rec.samples, 3200 + 7 * 1280);
+  listener.emit({ result: [name] });
+  voice.rec.emit({ text: 'set volume to ten percent' });
+  assert.equal(stops, 1);
+  assert.deepEqual(commands, ['set volume to ten percent']);
+});

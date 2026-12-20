@@ -391,3 +391,8 @@ body.compact {
     transform: translateY(-6px);
   }
 }
+#caption mark {
+  background: #8edbff23;
+  color: #a4eeff;
+  border-radius: 5px;
+}
