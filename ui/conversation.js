@@ -60,7 +60,7 @@
                     '</span></label>',
                 )
                 .join('') +
-              '</fieldset>'
+              '</fieldset><label>Other priorities<input type="text" maxlength="100" data-priority placeholder="Add your own"></label>'
             );
           return (
             '<label>' +
@@ -154,7 +154,7 @@
         '<span title="' +
         safe(j.query) +
         '">' +
-        safe(label) +
+        safe(label + (j.amendment ? ' · ' + j.amendment : '')) +
         '</span>';
       if (live(j))
         html +=
@@ -510,7 +510,11 @@
       step = Number(form.dataset.step),
       id = bar.dataset.id;
     const values = Object.fromEntries(new FormData(form));
-    if (form.querySelector('fieldset')) values.uses = new FormData(form).getAll('uses');
+    if (form.querySelector('fieldset')) {
+      values.uses = new FormData(form).getAll('uses');
+      const custom = form.querySelector('[data-priority]')?.value.trim();
+      if (custom) values.uses.push(custom);
+    }
     await act('fields', { id, step, questionId: form.dataset.question, values });
   };
   bar.onclick = onAction;

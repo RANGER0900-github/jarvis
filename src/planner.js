@@ -138,6 +138,14 @@ function build(raw, settings = {}) {
       source = undefined;
       price = undefined;
     }
+    const comparison = t.match(
+      /^compare (?:the )?(top|best) (one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10)(?: results?| choices?| options?)?$/i,
+    );
+    if (comparison && steps[source]?.tool === 'research') {
+      steps[source].data.compare = t;
+      steps[source].data.deep = true;
+      continue;
+    }
     const spec = require('./questions').identify(t);
     if (spec) {
       const n = add(

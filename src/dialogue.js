@@ -77,6 +77,9 @@ function answer(q, j, s, index, product) {
     case 'contact':
       s.contact = choice.key;
       break;
+    case 'advice':
+      s.value = product || choice.key;
+      break;
     case 'format':
       s.value = choice.key;
       break;
@@ -139,7 +142,11 @@ function reply(q, raw) {
         const values = fields.spoken(s.data, t);
         if (!values) continue;
         try {
-          s.fields = fields.resolve(s.data, values);
+          const all = { ...s.partial, ...values };
+          if (s.need === 'brief' && (!all.uses || !all.budget)) {
+            if (hasSecret(t) || privateIntent(t)) throw Error('Keep private details out of public searches.');
+            s.partial = all;
+          } else s.fields = fields.resolve(s.data, all);
         } catch (e) {
           q.prompt = prompt;
           throw e;
@@ -180,6 +187,15 @@ function reply(q, raw) {
       }
       const choices = choicesFor(j, s);
       const index = selection(s, t, choices);
+      if (
+        s.need === 'advice' &&
+        !choices[index] &&
+        /^my answer (?:is )?.+/i.test(t) &&
+        t.length < 240 &&
+        !hasSecret(t) &&
+        !privateIntent(t)
+      )
+        product = t.replace(/^my answer (?:is )?/i, '');
       if (product || choices[index]) candidates.push({ j, s, index, product });
     }
   if (candidates.length > 1) throw Error('More than one request matches. Choose the one you mean below.');

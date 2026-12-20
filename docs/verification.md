@@ -1,3 +1,11 @@
+# Jarvis 5 preview verification
+
+Run `npm test` for standard checks, then `node --test test/stress.js` for the offline stress suite. The latter simulates 25,000 instructions, 100,000 scheduled steps, interrupted deliveries, stale answers, provider failures, 90 days of check-ins and project memory retrievals. It uses synthetic services. Electron tests cover real UI interaction, including the calendar, timer panel, goals, diagnostics and visual brief.
+
+From a prepared source checkout with Electron installed, close other test runs and run `node scripts/endurance.js 60` for a one-minute smoke test. Omit the number for 24 hours. Keep the desktop awake. The script opens a disposable offline profile with speech disabled, repeatedly asks for volume and cancels before applying a value. It reports elapsed seconds and aggregate working set in MiB, which can count shared pages more than once. Inspect the trend and check for renderer errors. A short run cannot establish 24-hour reliability.
+
+Before stable promotion, test on physical Windows 10 22H2 and 11 machines. Check microphone unplug and recovery, wake-word interruptions during playback, sleep and resume, presentations and meeting suppression, multiple monitor scales and normal idle resource usage. Review the full endurance log. Test live delivery only with a consenting recipient. Health checks report microphone status and cannot establish recording quality. App detection is heuristic. If an action lacks confirmation, check the target before retrying.
+
 # Jarvis 4.4 verification
 
 The [conversation tests](../test/conversation.test.js) simulate 1,000 stale or partial replies, 100 concurrent answer submissions and 10,080 minute checks over a synthetic week. They cover ambiguity under Full access and Ask first, cooldowns, quiet hours, English and Roman Hinglish replies. The Electron test also exercises the overlay, timer buttons and export choice. These checks use synthetic inputs and simulated destinations. Actual user interruption preferences and recognition in noisy rooms need field testing.

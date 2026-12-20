@@ -195,6 +195,7 @@ class Scheduler {
         const until = Math.min(j.budget, (Math.floor(first / 32) + 1) * 32);
         const s = j.steps.find(
           (s) =>
+            !this.active.has(j.id + '/' + s.id) &&
             s.id < until &&
             s.status === 'queued' &&
             s.deps.every((i) => j.steps[i].status === 'completed') &&
@@ -464,6 +465,7 @@ class Scheduler {
           throw Error('Keep completed steps unchanged or start a new job.');
         revised.steps[s.id] = s;
       }
+      delete j.amendment;
       j.query = revised.query;
       j.steps = revised.steps;
       j.status = 'paused';

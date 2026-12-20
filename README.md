@@ -1,4 +1,10 @@
-# Jarvis 4.4 for Windows
+# Jarvis for Windows
+
+**[Jarvis 5.0.0 preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v5.0.0)** · [Try the new commands and see screenshots](docs/roadmap.md) · [Testing and limitations](docs/verification.md)
+
+The preview adds inline questions, guided planning, research corrections, local goals, optional activity awareness and voice interruption. Use the main assistant for all requests. Activity awareness only learns transitions between Calculator, File Explorer, Paint and Notepad. Automatic routines need Full access and a separate choice for each app pair. Check-ins and routine learning start off.
+
+## Stable release 4.4.0
 
 A desktop assistant with offline English and Hinglish recognition, live Roman captions, a voice-reactive orb and a compact desktop panel. The target is 64-bit Windows 10 22H2 or Windows 11 on an Intel or AMD PC. This is an unsigned build. See [verification and known limits](docs/verification.md) for what has been tested.
 

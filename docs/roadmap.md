@@ -23,3 +23,13 @@ Try “add goal finish mobile layout”, “show my goals”, “complete goal m
 ## 4.9.0 · Interactive briefs and local diagnostics
 
 Try “Create a visual brief”, choose up to four pictures and pick a reference and color. Run “Check your health” or see System health under Settings. Diagnostics stay local. Explicit “Test Ollama” checks the configured local server. Run node --test test/stress.js for the offline load suite.
+
+## 5.0.0 · Guided planning and corrections
+
+Ask “Help me plan a trip”. A connected local or API chat model can propose a question with two to five choices. Pick a choice or say “My answer is …”. The result is advice. A model cannot use the question to add tools or approve a request.
+
+Try “Find me a good laptop”, say “Gaming”, then answer the budget question. For other products, enter your own priorities. With one active research step, use “Change the budget to INR 60000” or “Only include refurbished models”. Jarvis can restart the affected search before dependent actions have run. When more than one search could match, select a request and use Revise. A completed delivery cannot be undone by editing the request.
+
+![Reminder date and time in the assistant](calendar.png)
+
+![Visual brief with local reference images](visual-brief.png)

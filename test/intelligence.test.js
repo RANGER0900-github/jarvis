@@ -175,3 +175,99 @@ test('design answers are data and cannot add scripts or remote references', () =
   assert.throws(() => questions.design({ title: 'Test', image: 'https://example.com' }));
   assert.throws(() => questions.design({ title: 'Test', color: 'red; background:url(x)' }));
 });
+test('budget correction keeps a parallel timer and the original verified source dependency', async () => {
+  const { correction, revise, revisedQuery } = require('../src/revisions');
+  const { Scheduler } = require('../src/jobs');
+  const calls = [];
+  const q = new Scheduler({
+    settings: { project: 'Default', access: 'full', jobMode: 'performance' },
+    run: async (j, s, c) => {
+      calls.push(s.id);
+      if (s.tool === 'research' && !s.revisions)
+        await new Promise((_, reject) =>
+          c.signal.addEventListener('abort', () => reject(c.signal.reason), { once: true }),
+        );
+      return { text: 'ok', verified: true };
+    },
+  });
+  const j = q.submit('research laptops under ₹80,000 meanwhile set a timer for ten minutes');
+  await tick();
+  revise(q, correction('Actually, increase the budget to ₹90,000'));
+  await settle(q);
+  assert.equal(j.status, 'completed');
+  assert.equal(calls.filter((i) => i === 1).length, 1);
+  assert.equal(calls.filter((i) => i === 0).length, 2);
+  assert.equal(revisedQuery(j.steps[0].data.query, j.steps[0].revisions), 'laptops under ₹90,000');
+  const plan = build(
+    'Research laptops under ₹80,000, compare the top five, create a PDF, send the best link to Rahul on Discord, and meanwhile play relaxing music',
+    { provider: 'gemini' },
+  );
+  const delivery = plan.steps.find((s) => s.tool === 'send');
+  assert.equal(plan.steps[delivery.data.source].tool, 'research');
+  assert.equal(plan.steps[0].data.compare, 'compare the top five');
+  assert.deepEqual(plan.steps.at(-1).deps, []);
+});
+test('guided advice accepts labels only and resumes without invoking suggested tools', async () => {
+  const calls = [],
+    settings = {
+      provider: 'gemini',
+      project: 'Default',
+      access: 'full',
+      profiles: { gemini: { id: 'gemini', base: 'https://example.com' } },
+      cloud: true,
+    };
+  const agent = new Agent({
+    settings,
+    workspace: { active: 'Default' },
+    context: () => ({}),
+    models: {
+      ask: async (p, opts) => {
+        calls.push(p);
+        return {
+          text:
+            calls.length === 1
+              ? JSON.stringify({ question: 'Preferred pace?', choices: ['Fast', 'Slow'], tool: 'send' })
+              : 'Take your time.',
+        };
+      },
+    },
+  });
+  const q = agent.queue,
+    j = q.submit('Help me plan a trip');
+  await settle(q);
+  assert.equal(j.steps[0].need, 'advice', j.steps[0].text);
+  q.prompt = { id: j.id, step: 0, until: Date.now() + 90000 };
+  assert.equal(reply(q, 'Slow'), true);
+  await settle(q);
+  assert.equal(j.status, 'completed');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /Slow/);
+  assert.doesNotMatch(calls[1], /send/);
+  settings.cloud = false;
+  const second = q.submit('Help me plan a meeting');
+  await settle(q);
+  assert.notEqual(second.status, 'completed');
+  assert.equal(calls.length, 2);
+  assert.throws(() =>
+    require('../src/guidance').parse(JSON.stringify({ question: 'Choose', choices: ['<script>', 'OK'] })),
+  );
+});
+test('a partial voice response asks only for the remaining field', async () => {
+  const q = new Agent({
+    settings: { provider: 'offline', project: 'Default', access: 'full' },
+    workspace: { active: 'Default' },
+    context: () => ({}),
+    models: {},
+  }).queue;
+  assert.deepEqual(questions.spoken({ need: 'brief' }, 'My budget is INR 60000'), { budget: 'INR 60000' });
+  assert.equal(questions.identify('Recommend a good tent').need, 'brief');
+  const j = q.submit('find a good laptop');
+  await settle(q);
+  q.prompt = { id: j.id, step: 0, until: Date.now() + 90000 };
+  assert.equal(reply(q, 'gaming'), true);
+  await settle(q);
+  assert.deepEqual(
+    j.steps[0].form.fields.map((f) => f.key),
+    ['budget'],
+  );
+});

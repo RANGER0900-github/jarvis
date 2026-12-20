@@ -235,7 +235,7 @@ class Agent {
         q.running(j)
       )
         throw Error('This question has changed.');
-      s.fields = questions.resolve(s.data, arg.values);
+      s.fields = questions.resolve(s.data, { ...s.partial, ...arg.values });
       q.prompt = null;
       q.control({ op: 'resume', id: j.id, step: s.id });
     } else if (arg.op === 'answer') {
@@ -325,7 +325,7 @@ class Agent {
     const library = new Library(this.workspace);
     let artifact = prior.findLast((x) => x.output?.artifactId)?.output;
     let command = d.text;
-    const form = questions.form(d, j.language);
+    const form = questions.form(d, j.language, s.partial);
     if (form && !s.fields) throw Object.assign(question(d.need, form.prompt), { form });
     if (d.need === 'design') {
       enabled(p, 'projectTools');
@@ -423,6 +423,7 @@ class Agent {
         return this.exportArtifact(a, fmt, signal);
       },
     };
+    if (d.need === 'advice') return require('./guidance').run(j, s, ctx);
     if (s.tool === 'command' && d.scope === 'browser' && session) {
       const current = await browser.currentTab(browser.context.pages());
       if (
@@ -476,7 +477,7 @@ class Agent {
       if (opts && s.variant) opts.variant = s.variant;
       if (opts && !p.browser && !(p.tavilyEnabled && p.cloud) && !opts.query.includes('https://'))
         throw wait('Enable browser search or configure Tavily, then resume.');
-      const query = opts?.query || filled?.query || d.query;
+      const query = opts?.query || require('./revisions').revisedQuery(filled?.query || d.query, s.revisions);
       if (session && p.browser) ctx.directLinks = await this.windows.search(j, query, signal);
       if (opts) {
         let result;
@@ -604,6 +605,10 @@ class Agent {
       (s.tool === 'research'
         ? { scope: 'studio', op: 'research', title: s.title, query: d.query, format: d.format }
         : contextual(plan(command, p.provider, j.language), command, { library, browser }));
+    if (s.tool === 'research') {
+      item.query = require('./revisions').revisedQuery(item.query, s.revisions);
+      if (d.compare) item.query += ' · ' + d.compare;
+    }
     if (s.tool === 'research' && d.deep) ctx.settings = { ...p, researchMode: 'deep' };
     if (s.tool === 'ask' && item.scope !== 'model') throw wait('Review this request as a separate task.');
     if (

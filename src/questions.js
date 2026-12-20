@@ -16,6 +16,13 @@ function identify(text) {
   const rem = t.match(/^(?:remind me|(?:set|create) (?:a )?reminder)(?: to (.+))?$/i);
   if (rem && parseUtility(t)?.kind !== 'reminder')
     return { need: 'reminder', scope: 'utility', title: 'Set reminder', message: rem[1] };
+  if (
+    /^(?:help me (?:choose|plan|decide|design|organize)|guide me (?:through|in)|ask me questions (?:about|to plan)|plan with me) .{2,500}$/i.test(
+      t,
+    ) &&
+    !privateIntent(t)
+  )
+    return { need: 'advice', scope: 'model', request: t, title: 'Plan together' };
   const guide = t.match(
     /^(?:find|recommend|suggest)(?: me)? (?:a |an |the )?(?:good|best|suitable) (.{2,80})$/i,
   );
@@ -23,13 +30,14 @@ function identify(text) {
     guide &&
     !/\b(?:prices?|deals?|send|share|if|then|link|discord|close|open|cheapest|latest)\b/i.test(t) &&
     !privateIntent(t) &&
-    /\b(?:laptops?|computers?|phones?|monitors?|cameras?|tablets?|headphones?|earbuds?|keyboards?|printers?|desktops?|chairs?|bikes?|watches?|tvs?|speakers?|routers?|consoles?)\b/i.test(
-      t,
-    )
+    !/\b(?:budget|under|below|within|for|how|way|ways|places?|movies?|songs?|recipes?|restaurants?|news|rates?|interest|hotels?|flights?|tips|time|route)\b|[₹$£]|\d{4}/i.test(
+      guide[1],
+    ) &&
+    (/^(?:find|recommend|suggest)(?: me)? (?:a |an )/i.test(t) || /^(?:recommend|suggest)/i.test(t))
   )
     return { need: 'brief', scope: 'studio', title: 'Compare recommendations', product: guide[1] };
 }
-function form(d, lang) {
+function form(d, lang, partial = {}) {
   const hi = lang === 'hinglish',
     field = (key, type, label, extra = {}) => ({ key, type, label, ...extra });
   const spec = {
@@ -69,7 +77,19 @@ function form(d, lang) {
       ],
     ],
   }[d.need];
-  if (spec) return { version: 1, prompt: spec[0], fields: spec[1] };
+  if (!spec) return;
+  const fields = spec[1].filter((f) => !partial[f.key]);
+  const prompt =
+    d.need === 'brief' && fields.length === 1
+      ? partial.uses
+        ? hi
+          ? 'Budget kitna hai?'
+          : 'What is your budget?'
+        : hi
+          ? 'Kis kaam ke liye?'
+          : 'What will you use it for?'
+      : spec[0];
+  return { version: 1, prompt, fields };
 }
 function plain(x, max = 180) {
   if (typeof x !== 'string' || !x.trim() || x.length > max || hasSecret(x) || /[\r\n]/.test(x))
@@ -138,6 +158,7 @@ function resolve(d, v, now = Date.now()) {
 }
 function spoken(d, text) {
   const t = text.trim();
+  if (d.need === 'brief' && /^no limit$/i.test(t)) return { budget: 'No limit' };
   if (
     /^(?:cancel|stop|pause|resume|retry|start|play|open|close|turn|set|change|send|share|show|tell|create|read|forget|remember|take a note|what|how|why|no|yes|nahi|haan)\b/i.test(
       t,
@@ -165,12 +186,17 @@ function spoken(d, text) {
       const budget = t.match(
         /(?:₹|rs\.?|inr|cad|usd|£|\$)?\s*\d[\d,.]*\s*(?:k|lakh|rupees|dollars)?\b|no limit/i,
       );
-      if (!budget) return;
+      if (!budget)
+        return /^(?:gaming|programming|editing|studies|general use|photography|travel|office|sports|work|music|school|college)(?:(?:,? | and | aur )(?:gaming|programming|editing|studies|work|music|travel|office|both))*$/i.test(
+          t,
+        )
+          ? { uses: t }
+          : undefined;
       const uses = t
         .replace(budget[0], ' ')
-        .replace(/\b(?:around|about|under|for|both|budget|and|aur)\b|,/gi, ' ')
+        .replace(/\b(?:around|about|under|for|both|budget|and|aur|is|my|mera|hai)\b|,/gi, ' ')
         .trim();
-      if (uses) return { uses, budget: budget[0].trim() };
+      return uses ? { uses, budget: budget[0].trim() } : { budget: budget[0].trim() };
     }
   }
 }

@@ -375,6 +375,7 @@ function applyAudio() {
 }
 function updatePrefs(input) {
   if (!settings.setup || input.setup !== undefined) throw Error('Complete the setup steps first.');
+  if (input.awareness === false || input.desktop === false) environment = {};
   if (input.proactive === true && !settings.proactive) activeSince = Date.now();
   if (input.proactive === false && offer) {
     offer = null;
@@ -1075,6 +1076,31 @@ function jobControl(text) {
     respondInPlace(dialogue.summary(q));
     return true;
   }
+  const change = require('./revisions').correction(t);
+  if (
+    change?.key === 'budget' &&
+    q.prompt &&
+    q.list().find((j) => j.id === q.prompt.id)?.steps[q.prompt.step]?.need === 'brief' &&
+    dialogue.reply(q, change.value)
+  )
+    return true;
+  if (
+    change &&
+    q
+      .list()
+      .some(
+        (j) =>
+          !j.saved &&
+          !['cancelled', 'completed'].includes(j.status) &&
+          j.steps.some((s) => s.tool === 'research' && (!s.need || s.fields)),
+      )
+  ) {
+    const revised = require('./revisions').revise(q, change);
+    respondInPlace(
+      (revised.status === 'paused' ? 'Updated paused research. ' : 'Updating research. ') + revised.amendment,
+    );
+    return true;
+  }
   if (dialogue.reply(q, t)) return true;
   const revise = t.match(/^(?:change that to|change my request to|instead do|replace that with) (.+)$/i);
   if (revise) {
@@ -1202,7 +1228,7 @@ let patterns,
   sampling = false,
   environment = {};
 function quietNow() {
-  return awareness.quiet(settings, environment);
+  return awareness.quiet(settings, awareness.permitted(settings) ? environment : null);
 }
 async function sampleEnvironment() {
   if (
