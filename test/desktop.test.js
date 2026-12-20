@@ -182,7 +182,7 @@ test('PowerShell parses the helper and compiles Win32 bindings', { skip: !powers
   const bindings = helper.match(/Add-Type -TypeDefinition @'[\s\S]*?\n'@/g);
   assert.equal(bindings.length, 2);
   const command =
-    helper.slice(0, helper.indexOf('$failure = ')) +
+    helper.slice(0, helper.indexOf('function Stop-Request')) +
     bindings.join('\n') +
     `
     $inputType = [Desk].GetNestedType('Input', [Reflection.BindingFlags]::NonPublic)
