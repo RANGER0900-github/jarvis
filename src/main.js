@@ -97,6 +97,7 @@ Object.assign(defaults, {
   agentTools: true,
   summaries: true,
   updates: true,
+  proactive: false,
   imageModel: 'auto',
   videoModel: 'auto',
   researchMode: 'quick',
@@ -355,6 +356,11 @@ function applyAudio() {
 }
 function updatePrefs(input) {
   if (!settings.setup || input.setup !== undefined) throw Error('Complete the setup steps first.');
+  if (input.proactive === true && !settings.proactive) activeSince = Date.now();
+  if (input.proactive === false && offer) {
+    offer = null;
+    if (view.invitation) cancel();
+  }
   const next = { ...settings };
   for (const k of ['mic', 'browser', 'desktop', 'speaks', 'motion', 'startup', 'miniPanel'])
     if (typeof input[k] === 'boolean') next[k] = input[k];
@@ -370,7 +376,7 @@ function updatePrefs(input) {
   if (['quick', 'deep'].includes(input.researchMode)) next.researchMode = input.researchMode;
   for (const key of ['imageModel', 'videoModel'])
     if (['auto', 'omni', 'super', 'gemini', 'selected'].includes(input[key])) next[key] = input[key];
-  for (const key of ['summaries', 'updates', 'tavilyEnabled'])
+  for (const key of ['summaries', 'updates', 'tavilyEnabled', 'proactive'])
     if (typeof input[key] === 'boolean') next[key] = input[key];
   if (next.access === 'full' && (!next.browser || !next.desktop)) next.access = 'custom';
   if (['balanced', 'fast', 'power', 'local'].includes(input.routingMode))
@@ -536,17 +542,19 @@ function render(next) {
   send(studio?.win, 'view', panelView());
   if (view.phase !== 'idle')
     showOverlay(
-      view.large
-        ? 790
-        : view.progress
-          ? 223
-          : view.phase === 'approval'
-            ? view.image
-              ? 642
-              : view.preview
-                ? 414
-                : 264
-            : 164,
+      view.invitation
+        ? 224
+        : view.large
+          ? 790
+          : view.progress
+            ? 223
+            : view.phase === 'approval'
+              ? view.image
+                ? 642
+                : view.preview
+                  ? 414
+                  : 264
+              : 164,
     );
   else
     fade = setTimeout(() => {
@@ -624,6 +632,7 @@ function scheduleProgress(task, item) {
   progressTimer = setTimeout(tick, 8000);
 }
 function cancel() {
+  offer = null;
   endProgress();
   followPending = false;
   if (cloudStatus.startsWith('Preparing ')) {
@@ -650,7 +659,9 @@ function arm() {
   }
   if (!settings.setup || !settings.mic || microphone === 'error') return openPanel('settings');
   if (!['ready', 'listening'].includes(microphone)) return openPanel('home');
+  const invitation = offer;
   cancel();
+  offer = invitation;
   send(audio, 'arm');
 }
 async function capture() {
@@ -720,7 +731,11 @@ function finish(error = false) {
   followPending = false;
   ticker = setTimeout(
     idle,
-    settings.speaks && !error ? 2400 : Math.min(12500, 3400 + 35 * (view.text?.length || 0)),
+    view.invitation
+      ? 20000
+      : settings.speaks && !error
+        ? 2400
+        : Math.min(12500, 3400 + 35 * (view.text?.length || 0)),
   );
 }
 async function nativeSpeak(parts, token) {
@@ -784,7 +799,9 @@ function present({
   preview = false,
   tone,
   silent = false,
+  invitation,
 }) {
+  if (!invitation) offer = null;
   if (settings.language === 'hinglish') {
     text = reply(text, title);
     if (detail) detail = roman(detail);
@@ -802,8 +819,8 @@ function present({
     : lines;
   const script = sentences.join(' ');
   text = text.replace(/<(?:laugh|sigh|short pause)>/gi, ' ');
-  const entry = { title, query, text, detail, failed, time: Date.now() };
-  if (!preview) history.unshift(entry);
+  const entry = { title, query, text, detail, failed, time: Date.now(), invitation };
+  if (!preview && !invitation) history.unshift(entry);
   history.length = Math.min(history.length, 50);
   sync();
   if (!silent && (settings.speaks || preview) && (audioReady || windows) && sentences.length) {
@@ -889,8 +906,9 @@ function jobDone(j) {
             : completed.length + ' steps completed.') +
           ' ' +
           (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
+  const clarification = problem?.need || problem?.tool === 'clarify';
   const entry = {
-    title: problem?.need
+    title: clarification
       ? 'One question'
       : failed
         ? 'I need your help'
@@ -899,7 +917,7 @@ function jobDone(j) {
           : 'Task complete',
     query: j.query,
     text,
-    failed,
+    failed: failed && !clarification,
     detail: j.steps
       .map(
         (s) =>
@@ -920,8 +938,14 @@ function jobDone(j) {
     view.phase !== 'listening'
   ) {
     shouldOverlay = true;
+    agent.queue.prompt = null;
     if (problem?.need) {
-      agent.queue.prompt = { id: j.id, step: problem.id, until: Date.now() + 90000 };
+      agent.queue.prompt = {
+        id: j.id,
+        step: problem.id,
+        questionId: problem.questionId,
+        until: Date.now() + 90000,
+      };
       followPending = !!j.voice && settings.conversation;
     }
     present({ ...entry, silent: settings.quietMedia && j.steps.some((s) => /youtube/i.test(s.title)) });
@@ -1099,6 +1123,7 @@ function jobControl(text) {
       person.data.name = name;
       person.status = 'queued';
       delete person.output;
+      delete delivery.contact;
       delete delivery.draft;
     } else {
       tellUser('Review the paused task before changing it.');
@@ -1109,7 +1134,103 @@ function jobControl(text) {
   tellUser('Task paused. Review the remaining steps and resume when ready.');
   return true;
 }
+const initiative = require('./initiative');
+let activeSince = Date.now(),
+  offer;
+function checkIn(preview = false) {
+  if (!agent || exiting || locked || !settings.setup || (!preview && !settings.proactive)) return;
+  const idleSeconds = powerMonitor.getSystemIdleTime();
+  if (idleSeconds >= 90) activeSince = Date.now();
+  const busy =
+    current ||
+    approval ||
+    speechId ||
+    aside ||
+    pending.length ||
+    view.phase !== 'idle' ||
+    agent.queue.busy ||
+    agent.queue.list().some((j) => !j.saved && j.status === 'waiting') ||
+    browser?.videoTarget?.() ||
+    main.isFullScreen();
+  const candidate = initiative.suggest({
+    settings,
+    activeSince,
+    busy,
+    idleSeconds,
+    artifact: library?.active,
+    preview,
+  });
+  if (!candidate) {
+    if (preview) throw Error('Finish the current conversation first.');
+    return;
+  }
+  offer = candidate;
+  if (!preview) {
+    initiative.remember(settings, offer);
+    save();
+  }
+  shouldOverlay = true;
+  followPending = settings.conversation && settings.mic;
+  present({ title: 'Jarvis', text: offer.text, query: '', invitation: offer });
+}
+function takeOffer(id, index) {
+  const item = offer;
+  if (
+    !item ||
+    item.id !== id ||
+    Date.now() > item.expires ||
+    locked ||
+    exiting ||
+    item.project !== settings.project ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index > 2 ||
+    current ||
+    approval ||
+    agent.queue.busy
+  )
+    return false;
+  offer = null;
+  cancel();
+  initiative.remember(settings, item, index);
+  save();
+  if (index !== 0 || item.action === 'quiet') {
+    if (settings.language === 'hinglish') {
+      respondInPlace(
+        index === 1
+          ? 'Theek hai, baad mein.'
+          : index === 2
+            ? 'Aaj aur check-ins nahi karunga.'
+            : 'Subah aath baje tak chup rahunga.',
+      );
+      return true;
+    }
+    respondInPlace(
+      index === 1
+        ? 'Okay, another time.'
+        : index === 2
+          ? 'I’ll skip check-ins for the rest of today.'
+          : 'I’ll skip check-ins until 8 AM.',
+    );
+    return true;
+  }
+  if (
+    item.action === 'pdf' &&
+    (library.active?.id !== item.artifactId || library.active.version !== item.version)
+  ) {
+    respondInPlace('The result changed. Open the version you want to export.');
+    return true;
+  }
+  void submit(item.action === 'pdf' ? 'Export as PDF' : 'Set a timer for 5 minutes');
+  return true;
+}
+
 function startJobs() {
+  setInterval(() => {
+    try {
+      checkIn();
+    } catch {}
+  }, 60000).unref();
   const { Agent } = require('./agent');
   agent = new Agent({
     locale: app.getSystemLocale(),
@@ -1180,6 +1301,18 @@ async function submit(raw, voice = false, follow = false, editing = false) {
   if (!query) return;
 
   if (voice) send(audio, 'reset');
+  if (editing) offer = null;
+  if (!editing && offer) {
+    const index = initiative.response(offer, query);
+    if (index >= 0 && takeOffer(offer.id, index)) return;
+    offer = null;
+  }
+  if (/^(?:turn (on|off)|enable|disable) (?:proactive )?check.ins$/i.test(query)) {
+    const proactive = !/disable|off/i.test(query);
+    updatePrefs({ proactive });
+    respondInPlace(proactive ? 'Check-ins are on.' : 'Check-ins are off.');
+    return;
+  }
   if (agent && !require('./tasks').hasSecret(query)) {
     try {
       if (!editing && jobControl(query)) {
@@ -1398,6 +1531,8 @@ function selectProject(name, create) {
   if (project !== settings.project) {
     studio?.close();
     library?.reset();
+    offer = null;
+    if (agent) agent.queue.prompt = null;
     settings.project = project;
     history = [];
     browser.clearContext();
@@ -1435,7 +1570,11 @@ async function handle(win, name, arg) {
         sync();
         return;
       case 'interrupt':
-        if (settings.interrupt && settings.mic && !locked && (current || speechId)) cancel();
+        if (settings.interrupt && settings.mic && !locked && (current || speechId)) {
+          const invitation = offer;
+          cancel();
+          offer = invitation;
+        }
         return;
       case 'wake':
         if (!settings.setup || locked || approval || view.phase === 'approval' || !settings.mic || speechId)
@@ -1487,6 +1626,7 @@ async function handle(win, name, arg) {
     restPanel();
     return;
   }
+  if (name === 'invitation') return takeOffer(arg?.id, arg?.index);
   if (name === 'dashboard') return openPanel();
   if (name === 'dismissPanel' && view.phase === 'idle' && settings.setup && !locked)
     return updatePrefs({ miniPanel: false });
@@ -1542,6 +1682,8 @@ async function handle(win, name, arg) {
     case 'permissions':
       if (!locked && settings.setup) setAccess(arg);
       return;
+    case 'checkInPreview':
+      return checkIn(true);
     case 'jobCopy': {
       if (!agent || locked || !settings.setup) throw Error('Unlock Jarvis to continue.');
       const step = agent.queue.get(arg.id).steps[arg.step];
@@ -1845,6 +1987,9 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    offer = null;
+    activeSince = Date.now();
+    if (agent) agent.queue.prompt = null;
     agent?.queue.suspend();
     studio?.close();
     library?.reset();
@@ -1856,6 +2001,7 @@ function init() {
   });
   powerMonitor.on('unlock-screen', () => {
     locked = false;
+    activeSince = Date.now();
     agent?.queue.wake();
     restPanel();
     applyAudio();

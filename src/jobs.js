@@ -346,6 +346,7 @@ class Scheduler {
     } catch (e) {
       if (e.rejected) delete s.committed;
       if (e.need && !signal.aborted && !s.committed) {
+        s.questionId = randomUUID();
         s.need = e.need;
         s.choices = e.choices || [];
       }

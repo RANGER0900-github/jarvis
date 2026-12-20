@@ -31,13 +31,50 @@
       await act('resume', { id });
     });
   };
+  function templates(s) {
+    if (!s?.need) return '';
+    if (s.need === 'product') return '<small>Type or say the product name and model.</small>';
+    const labels = s.options || [];
+    const attrs = 'data-step="' + s.id + '" data-question="' + safe(s.questionId || '') + '"';
+    if (labels.length > 4 || ['contact', 'source', 'variant', 'offer'].includes(s.need)) {
+      const hint =
+        {
+          contact: 'Choose a contact',
+          source: 'Choose a source',
+          variant: 'Choose a version',
+          offer: 'Choose an offer',
+        }[s.need] || 'Select an option';
+      return (
+        '<select id="clarifySelect" aria-label="' +
+        hint +
+        '"><option value="">' +
+        hint +
+        '…</option>' +
+        labels.map((label, i) => '<option value="' + i + '">' + safe(label) + '</option>').join('') +
+        '</select>' +
+        btn('choose', 'Use selection', attrs)
+      );
+    }
+    return (
+      labels.map((label, i) => btn('answer', label, attrs + ' data-index="' + i + '"')).join('') +
+      (s.need === 'duration' ? '<small>Or say a duration</small>' : '')
+    );
+  }
+  let rendered;
   function render() {
     const pending = data.jobs.filter((j) => !ended(j) && !j.saved);
     const j = pending.find((x) => x.id === selected) || pending.find(live) || pending[0];
     const last = data.jobs.find((x) => x.status === 'completed' && x.query === view.query);
     const artifact = last?.steps.findLast((s) => s.output?.artifactId);
     let html = '';
-    if (revision) html = '<span>Editing your request</span>' + btn('discard', 'Discard');
+    if (view.invitation)
+      html =
+        '<div class="answerOptions checkIn">' +
+        view.invitation.labels
+          .map((l, i) => btn('invite', l, 'data-index="' + i + '" data-offer="' + view.invitation.id + '"'))
+          .join('') +
+        '</div>';
+    else if (revision) html = '<span>Editing your request</span>' + btn('discard', 'Discard');
     else if (j) {
       const s =
         j.steps.find((x) => x.need && x.status === 'waiting') ||
@@ -64,15 +101,19 @@
           btn('pause', 'Pause') +
           (pending.length > 1 ? btn('priority', j.priority ? 'Normal priority' : 'Prioritize') : '');
       else if (!j.steps.some((x) => x.status === 'uncertain')) {
-        if (!s?.need && s?.tool !== 'clarify')
+        if (s?.need && j.status === 'waiting')
+          html += btn(
+            'focusQuestion',
+            'Reply',
+            'data-step="' + s.id + '" data-question="' + safe(s.questionId || '') + '"',
+          );
+        if ((!s?.need || j.status === 'paused') && s?.tool !== 'clarify')
           html += btn('resume', j.status === 'paused' ? 'Resume' : 'Retry');
         html += btn('edit', 'Revise');
       }
       html += btn('cancel', 'Cancel') + '</div>';
-      if (!live(j)) {
-        let answers = (s?.options || [])
-          .map((label, i) => btn('answer', label, 'data-index="' + i + '" data-step="' + s.id + '"'))
-          .join('');
+      if (!live(j) && j.status !== 'paused') {
+        let answers = templates(s);
         const draft = j.steps.find((x) => x.draft && !x.receipt);
         if (draft)
           answers +=
@@ -93,7 +134,10 @@
         '</div>';
     }
     bar.dataset.id = j?.id || last?.id || '';
-    if (bar.innerHTML !== html) bar.innerHTML = html;
+    if (rendered !== html) {
+      rendered = html;
+      bar.innerHTML = html;
+    }
     bar.hidden = !html;
     if (page === 'activity') {
       $('storageNotice').textContent = data.warning || '';
@@ -170,9 +214,26 @@
       }
       window.refreshConversation();
     }
+    if (name === 'sync') $('proactive').checked = !!value.prefs.proactive;
     if (name === 'view') render();
     if (name === 'jobNotice') msg(value);
   });
+  $('proactive').onchange = async (e) => {
+    try {
+      await call('prefs', { proactive: e.target.checked });
+    } catch (err) {
+      e.target.checked = !!snapshot.prefs.proactive;
+      msg(err.message);
+    }
+  };
+  $('previewInvite').onclick = async () => {
+    try {
+      await call('checkInPreview');
+      go('home');
+    } catch (err) {
+      msg(err.message);
+    }
+  };
   async function onAction(event) {
     const b = event.target.closest('[data-action]');
     if (!b) return;
@@ -180,6 +241,7 @@
       id = b.closest('[data-id]')?.dataset.id,
       step = Number(b.dataset.step);
     const j = data.jobs.find((x) => x.id === id);
+    if (op === 'invite') return call('invitation', { id: b.dataset.offer, index: Number(b.dataset.index) });
     if (op === 'discard') return revisionMode(null);
     if (op === 'more' || op === 'prev') {
       offset += op === 'more' ? 12 : -12;
@@ -187,6 +249,13 @@
       return;
     }
     if (!j) return;
+    if (op === 'focusQuestion') {
+      if (await act(op, { id, step, questionId: b.dataset.question })) {
+        $('query').focus();
+        msg(j.steps[step].error);
+      }
+      return;
+    }
     if (op === 'next') {
       const active = data.jobs.filter((x) => !ended(x) && !x.saved);
       selected = active[(active.indexOf(j) + 1) % active.length].id;
@@ -211,14 +280,20 @@
         () => msg('Link copied.'),
         (e) => msg(e.message),
       );
-    if (op === 'answer')
-      return act(op, {
+    if (op === 'answer' || op === 'choose') {
+      const value = op === 'answer' ? b.dataset.index : $('clarifySelect').value;
+      if (value === '') return $('clarifySelect').focus();
+      const index = Number(value),
+        s = j.steps[step];
+      return act('answer', {
         id,
         step,
-        index: Number(b.dataset.index),
-        label: b.textContent,
-        need: j.steps[step].need,
+        index,
+        label: s.options[index],
+        need: s.need,
+        questionId: b.dataset.question,
       });
+    }
     if (op === 'refresh') {
       if (await act('offer', { id, step, index: 0, refresh: true })) await act('resume', { id });
       return;

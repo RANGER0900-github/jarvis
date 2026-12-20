@@ -1,12 +1,18 @@
-# Jarvis 4.3 for Windows
+# Jarvis 4.4 for Windows
 
 A desktop assistant with offline English and Hinglish recognition, live Roman captions, a voice-reactive orb and a compact desktop panel. The target is 64-bit Windows 10 22H2 or Windows 11 on an Intel or AMD PC. This is an unsigned build. See [verification and known limits](docs/verification.md) for what has been tested.
 
-[Download the Windows installer](https://github.com/RANGER0900-github/jarvis/releases/download/v4.3.0/Jarvis-Setup-4.3.0-x64.exe) · [Portable ZIP](https://github.com/RANGER0900-github/jarvis/releases/download/v4.3.0/Jarvis-4.3.0-Windows-x64.zip) · [Studio 4.0 video](https://github.com/RANGER0900-github/jarvis/releases/download/v4.3.0/Jarvis-4.0-Preview.mp4) · [Release files and checksums](https://github.com/RANGER0900-github/jarvis/releases/tag/v4.3.0)
+[Download the Windows installer](https://github.com/RANGER0900-github/jarvis/releases/download/v4.4.0/Jarvis-Setup-4.4.0-x64.exe) · [Portable ZIP](https://github.com/RANGER0900-github/jarvis/releases/download/v4.4.0/Jarvis-4.4.0-Windows-x64.zip) · [Studio 4.0 video](https://github.com/RANGER0900-github/jarvis/releases/download/v4.4.0/Jarvis-4.0-Preview.mp4) · [Release files and checksums](https://github.com/RANGER0900-github/jarvis/releases/tag/v4.4.0)
 
 **First launch requires internet access, a [Gemini API key](https://aistudio.google.com/apikey) and a second provider.** NVIDIA NIM is preselected. Choose Ollama or LM Studio to use a local chat model without a second cloud key. Check your provider’s pricing and limits.
 
 ![Jarvis 4.1 voice setup](docs/setup.png)
+
+## Two-way conversations
+
+Ask **“Set a timer”** to try quick replies. Say **“Build a SIP calculator then export it”** to pick a format. Full access still asks for missing details. Use **Reply** to return to a question after an interruption.
+
+Under **Settings → Personal check-ins**, try **Preview** or enable occasional break suggestions, late-night check-ins and PDF offers. Check-ins start disabled and use local idle time and recent Jarvis results. See [conversation controls](docs/tasks.md#personal-check-ins).
 
 ## One place to ask
 
@@ -28,7 +34,7 @@ Try **“Canara Bank SIP calculator banao”**. The calculator runs locally and 
 
 **Upgrading from an earlier version?** Quit Jarvis from the Windows notification area and back up any important data in `%APPDATA%\Jarvis` before installing. Version 4.3 uses the same profile folder. Existing profiles with both connections go straight to the dashboard and retain their voice for both languages. Other profiles complete the new setup once. Prior permission choices carry over. You can disconnect a provider later in Connections.
 
-1. Run **Jarvis-Setup-4.3.0-x64.exe** and review the installation prompt. The installer includes the app, runtime, fonts and offline English and Hindi speech models. It installs for your Windows account. The alternative **Jarvis-4.3.0-Windows-x64.zip** works by extracting the entire folder and running **Jarvis.exe** from it. Keep the other files beside it.
+1. Run **Jarvis-Setup-4.4.0-x64.exe** and review the installation prompt. The installer includes the app, runtime, fonts and offline English and Hindi speech models. It installs for your Windows account. The alternative **Jarvis-4.4.0-Windows-x64.zip** works by extracting the entire folder and running **Jarvis.exe** from it. Keep the other files beside it.
 2. Paste a key from **Create Gemini key**. Choose **Check key & continue** to check the model list. Blank replacement fields keep a saved key. A new key replaces the set for that provider.
 3. Choose a second provider. Use [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) or start your local server with a downloaded model and choose **Sync models**. For Codex and Hermes, install and sign in to the CLI first. Jarvis checks for the executable. For custom servers and Hermes Gateway, you can enter a model ID manually. The provider you select becomes your chat connection. Model listings and CLI detection do not guarantee generation access.
 4. Preview **English** and **Hindi · Hinglish** independently. Both default to Charon. Six English clips and five Hinglish clips play locally without API usage. They were generated with Gemini TTS. The language button switches between your saved choices. All eight voices are available in **Settings → Voice studio**. If you turn off Gemini speech, Windows handles playback.
@@ -38,7 +44,7 @@ Try **“Canara Bank SIP calculator banao”**. The calculator runs locally and 
 
 ![Compact panel with dashboard arrow](docs/compact.png)
 
-The installer and executable are unsigned. Windows may show a publisher warning. Check the file you received against the supplied SHA-256 list, and use your normal software trust policy. From the download directory, PowerShell can show the hash with `Get-FileHash .\Jarvis-Setup-4.3.0-x64.exe -Algorithm SHA256`. A matching checksum checks file integrity. It does not authenticate the publisher.
+The installer and executable are unsigned. Windows may show a publisher warning. Check the file you received against the supplied SHA-256 list, and use your normal software trust policy. From the download directory, PowerShell can show the hash with `Get-FileHash .\Jarvis-Setup-4.4.0-x64.exe -Algorithm SHA256`. A matching checksum checks file integrity. It does not authenticate the publisher.
 
 ## What to try first
 
@@ -196,4 +202,4 @@ The installer and unpacked application appear in `dist`. To regenerate the speec
 
 Pushes to main and pull requests run the standard tests, verify the two speech models, build the Windows x64 installer and check its payload. Find the installer, portable and source ZIPs, preview, voice sample and checksums in the **Jarvis-Windows-x64** workflow artifact.
 
-For maintainers, create a draft GitHub release with a tag matching the package version, such as `v4.3.0`. Use **Actions → Test and package Jarvis → Run workflow** on main and select the option to attach files. Publish the draft against the commit that passed the workflow. Publishing the tag does not start another upload. The workflow can replace files in a matching draft only. Review the files before publishing. No Gemini or NVIDIA keys are required for this workflow.
+For maintainers, create a draft GitHub release with a tag matching the package version, such as `v4.4.0`. Use **Actions → Test and package Jarvis → Run workflow** on main and select the option to attach files. Publish the draft against the commit that passed the workflow. Publishing the tag does not start another upload. The workflow can replace files in a matching draft only. Review the files before publishing. No Gemini or NVIDIA keys are required for this workflow.

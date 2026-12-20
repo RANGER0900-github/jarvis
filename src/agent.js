@@ -212,17 +212,25 @@ class Agent {
       }
       p.contacts = this.vault.seal(JSON.stringify(contacts));
       this.save();
+    } else if (arg.op === 'focusQuestion') {
+      const j = q.get(arg.id),
+        s = j.steps[arg.step];
+      if (j.status !== 'waiting' || s?.status !== 'waiting' || !s.need || s.questionId !== arg.questionId)
+        throw Error('This question has changed.');
+      q.prompt = { id: j.id, step: s.id, questionId: s.questionId, until: Date.now() + 90000 };
     } else if (arg.op === 'answer') {
       const j = q.get(arg.id),
         s = j.steps[arg.step];
       if (
         !s ||
         s.need !== arg.need ||
+        s.questionId !== arg.questionId ||
         !Number.isInteger(arg.index) ||
         choicesFor(j, s)[arg.index]?.label !== arg.label
       )
         throw Error('That choice has changed.');
       answer(q, j, s, arg.index);
+      q.prompt = null;
     } else if (arg.op === 'inspect') {
       const j = q.get(arg.id),
         output = j.steps[arg.step]?.output;
@@ -295,7 +303,36 @@ class Agent {
       ? { ...prior.at(-1).output, query: prior.at(-1).data.text || prior.at(-1).title }
       : undefined;
     const library = new Library(this.workspace);
-    const artifact = prior.findLast((x) => x.output?.artifactId)?.output;
+    let artifact = prior.findLast((x) => x.output?.artifactId)?.output;
+    let command = d.text;
+    if (d.need === 'duration') {
+      if (!s.value)
+        throw question(
+          'duration',
+          j.language === 'hinglish' ? 'Kitni der ka timer lagaun?' : 'How long should I set the timer for?',
+          [5, 10, 15, 25].map((m) => ({ key: m + ' minutes', label: m + ' min' })),
+        );
+      command = 'Set a timer for ' + s.value;
+      if (plan(command, 'offline', 'english').action?.kind !== 'timer')
+        throw wait('Choose a valid duration.');
+    }
+    if (d.need === 'format') {
+      enabled(p, 'projectTools');
+      if (!artifact && !s.bound && this.library?.active)
+        s.bound = { artifactId: this.library.active.id, version: this.library.active.version };
+      artifact = artifact || s.bound;
+      if (!artifact) throw wait('Open the result you want to export first.');
+      if (!s.value)
+        throw question(
+          'format',
+          j.language === 'hinglish' ? 'Kaunsa format chahiye?' : 'Which format would you like?',
+          ['PDF', 'HTML', ...(library.select(artifact.artifactId).table ? ['CSV'] : [])].map((label) => ({
+            label,
+            key: label,
+          })),
+        );
+      command = 'Export as ' + s.value;
+    }
     if (artifact && s.tool === 'command') {
       enabled(p, 'projectTools');
       const a = library.select(artifact.artifactId);
@@ -458,7 +495,11 @@ class Agent {
       const matches = this.contacts().filter((u) =>
         [u.alias, u.name, u.id].some((k) => k.toLowerCase() === lookup.data.name.toLowerCase()),
       );
-      const person = matches.length === 1 ? matches[0] : null;
+      const person = s.contact
+        ? matches.find((u) => u.id === s.contact.id && u.name === s.contact.name)
+        : matches.length === 1
+          ? matches[0]
+          : null;
       if (person && !saved) {
         lookup.output = { text: 'Saved contact @' + person.name, person };
         this.queue.save(j);
@@ -472,6 +513,15 @@ class Agent {
         );
       if (!url) throw wait('I couldn’t find a verified link to send.');
       s.draft = publicUrl(url);
+      if (matches.length > 1 && !person && !saved)
+        throw question(
+          'contact',
+          'Which saved contact did you mean?',
+          matches.map((u) => ({
+            key: { id: u.id, name: u.name },
+            label: '@' + u.name + ' · ' + u.id.slice(-4),
+          })),
+        );
       if (!person || !p.discordKey || (saved && (person.id !== saved.id || person.name !== saved.name)))
         throw wait(
           'Connect Discord and save a unique matching contact. Copy the draft or resume after setup.',
@@ -499,7 +549,7 @@ class Agent {
     let item =
       s.tool === 'research'
         ? { scope: 'studio', op: 'research', title: s.title, query: d.query, format: d.format }
-        : contextual(plan(d.text, p.provider, j.language), d.text, { library, browser });
+        : contextual(plan(command, p.provider, j.language), command, { library, browser });
     if (s.tool === 'research' && d.deep) ctx.settings = { ...p, researchMode: 'deep' };
     if (s.tool === 'ask' && item.scope !== 'model') throw wait('Review this request as a separate task.');
     if (

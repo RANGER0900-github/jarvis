@@ -18,12 +18,24 @@ Use **then** or **phir** for ordered steps and **meanwhile**, **at the same time
 
 ## Follow up in the same conversation
 
-- If Jarvis asks which product you meant, reply with its name. A short immediate reply applies to the question Jarvis just asked. Later, say “look for” followed by the model. When Jarvis offers choices, answer “use the second one,” say the matching name or select an option below the input.
+- If Jarvis asks which product you meant, reply with its name. A short immediate reply applies to the question Jarvis just asked. After 90 seconds or another request, click **Reply** on the question first. When Jarvis offers choices, answer “use the second one,” say the matching name or select an option below the input.
 - Ask **“What are you working on?”** or say **“Pause research,” “Resume,” “Cancel the camera task,” “Copy the draft”** or **“Refresh prices.”** If several requests match, use the request counter below the input to cycle between them. You can pause, prioritize or cancel the visible request there.
 - **“Don’t send it yet”** or **“Send the link to Alex instead”** pauses an identifiable pending delivery. Review the change before resuming. Jarvis cannot recall a submitted message.
 - **Revise** puts the request back in the normal input. Keep completed steps intact. You can also say **“Change that to…”** when only one unfinished request needs revision.
 - Say **“Stop all”** or use **Ctrl + Alt + Shift + Esc** to cancel unfinished requests, including paused ones. The global shortcut depends on availability. Cancellation cannot reverse a completed action or stop every in-flight network request.
 - Under **Activity → Saved requests on this PC**, you can reopen results, forget an entry, or put a previous request in the main input to reuse it. Existing saved instructions from earlier versions are available here too. Submitting the same instruction again can repeat its side effects. Clear recent activity, exported files and Studio artifacts separately.
+
+### Clarification and approval
+
+Full access can skip a supported action’s approval. Jarvis still asks for missing details such as a duration, export format, product, country, model, offer, source or ambiguous saved contact. Tap a quick reply, choose a dropdown entry and press **Use selection**, or reply by voice or text. In Ask first mode, answering a question leaves the separate one-time approval in place when required. Use **Revise** for instructions Jarvis cannot interpret.
+
+## Personal check-ins
+
+**Settings → Personal check-ins** is off by default. **Preview** asks about a break timer and its buttons perform real actions. You can also say “enable check-ins” or “disable check-ins.” If speech is on, Jarvis reads the invitation. Use the main window or the floating panel, or answer by voice with the microphone enabled. Try “yes,” “baad mein,” or “quiet today.”
+
+- Jarvis checks local system idle time once a minute when enabled. No screenshot, keyboard content or cloud model is needed to decide when to ask. It skips active or waiting requests, locked sessions and tracked video playback. It cannot detect every meeting, game or video in another app.
+- After sustained activity Jarvis can offer a five-minute timer. For a recent supported result in Studio it can offer a PDF. Between 1 and 4 AM local time it can suggest sleep and offer silence until 8 AM. This affects only check-ins.
+- At most three automatic invitations per local day. **Later** snoozes them for 30 minutes. Otherwise the normal cooldown is two hours. An unanswered invitation expires after 90 seconds. **Quiet today** skips remaining check-ins until midnight. Nothing runs just because an invitation appears.
 
 ## Shopping and Discord
 

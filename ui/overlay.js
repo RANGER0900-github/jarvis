@@ -59,7 +59,22 @@ function render(view) {
   $('shot').hidden = !view.image;
   if (view.image) $('shot').src = view.image;
   else $('shot').removeAttribute('src');
-  $('more').hidden = !['done', 'speaking', 'error'].includes(phase);
+  const invite = $('invite'),
+    item = view.invitation;
+  invite.hidden = !item;
+  if (invite.dataset.offer !== (item?.id || '')) {
+    invite.dataset.offer = item?.id || '';
+    invite.replaceChildren(
+      ...(item?.labels || []).map((text, index) => {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.className = index ? 'secondary' : 'primary';
+        b.onclick = () => call('invitation', { id: item.id, index });
+        return b;
+      }),
+    );
+  }
+  $('more').hidden = !!item || !['done', 'speaking', 'error'].includes(phase);
   document.querySelector('.pulse').hidden = !['listening', 'working', 'speaking'].includes(phase);
   if (phase === 'working' && motion && $('stage').textContent !== title + '…')
     $('stage').animate(

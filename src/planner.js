@@ -89,10 +89,16 @@ function recipient(text) {
     .trim()
     .slice(0, 80);
 }
+function missing(t) {
+  if (/^(?:please )?(?:(?:start|set) (?:a )?)?timer(?: for)?[.!?]*$|^timer lagao$/i.test(t))
+    return 'duration';
+  if (/^(?:export|download)(?: it| this| the result)?(?: as)?[.!?]*$/i.test(t)) return 'format';
+}
 function isMulti(raw) {
   const q = clean(raw);
   if (literal.test(q)) return false;
   return (
+    !!missing(q) ||
     priceRequest(q) ||
     opener.test(q) ||
     close.test(q) ||
@@ -130,6 +136,14 @@ function build(raw, settings = {}) {
       launch = undefined;
       source = undefined;
       price = undefined;
+    }
+    const need = missing(t);
+    if (need) {
+      add('command', need === 'duration' ? 'Set timer' : 'Export result', {
+        need,
+        scope: need === 'duration' ? 'utility' : 'studio',
+      });
+      continue;
     }
     const open = t.match(opener);
     if (!literal.test(t) && share.test(t) && /discord/i.test(t)) {

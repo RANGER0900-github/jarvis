@@ -1,4 +1,6 @@
-# Jarvis 4.3 verification
+# Jarvis 4.4 verification
+
+The [conversation tests](../test/conversation.test.js) simulate 1,000 stale or partial replies, 100 concurrent answer submissions and 10,080 minute checks over a synthetic week. They cover ambiguity under Full access and Ask first, cooldowns, quiet hours, English and Roman Hinglish replies. The Electron test also exercises the overlay, timer buttons and export choice. These checks use synthetic inputs and simulated destinations. Actual user interruption preferences and recognition in noisy rooms need field testing.
 
 The [background execution tests](../test/jobs.test.js) cover 1,000 generated English and Roman Hinglish command variations, 5,000 two-step jobs, 1,000 recovery records, 500 permission checks, parallel resource limits, project boundaries and conditional delivery. The load test advances a simulated clock by eight hours. It does not measure an eight-hour real-world session. Tests cover region inference, unrelated interruptions, different kinds of products, disambiguation of variants and resuming the correct step. Retailer responses and Discord calls use fixtures. The isolated browser test runs when a local Chromium executable is available. It checks cleanup with an edited tab and an unrelated tab.
 

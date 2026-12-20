@@ -1,0 +1,113 @@
+'use strict';
+const { randomUUID } = require('node:crypto');
+const minute = 60000;
+// Suggestions are local, bounded and opt-in. Only fixed actions are available.
+function suggest({
+  now = Date.now(),
+  activeSince,
+  settings: p,
+  artifact,
+  busy,
+  idleSeconds,
+  preview = false,
+}) {
+  if (busy) return;
+  const state = p.checkIns || {};
+  const date = new Date(now),
+    h = date.getHours();
+  const day = date.getFullYear() + '-' + date.getMonth() + '-' + date.getDate();
+  const today = state.day === day;
+  if (
+    !preview &&
+    (!p.proactive ||
+      idleSeconds >= 90 ||
+      now - activeSince < 5 * minute ||
+      now < state.until ||
+      (today && state.count >= 3))
+  )
+    return;
+  const hi = p.language === 'hinglish';
+  const base = { id: randomUUID(), expires: now + 90000, day, project: p.project };
+  function offer(kind, text, hinglish, label, action) {
+    return {
+      ...base,
+      kind,
+      text: hi ? hinglish : text,
+      action,
+      labels: [label, hi ? 'Baad mein' : 'Later', hi ? 'Aaj nahi' : 'Quiet today'],
+    };
+  }
+  if (!preview && h >= 1 && h < 4 && (!today || !state.night)) {
+    return offer(
+      'night',
+      'Sir, it’s ' +
+        h +
+        ':' +
+        String(date.getMinutes()).padStart(2, '0') +
+        ' AM. I think we both need some sleep. Shall I keep quiet until morning?',
+      'Sir, raat ke ' + h + ' baj gaye hain. Hum dono ko thoda sona chahiye. Subah tak chup rahun?',
+      hi ? 'Subah tak' : 'Until 8 AM',
+      'quiet',
+    );
+  }
+  if (!preview && (h < 8 || h >= 23)) return;
+  if (
+    !preview &&
+    artifact &&
+    p.files !== false &&
+    p.projectTools !== false &&
+    ['report', 'guide', 'research', 'sip'].includes(artifact.kind) &&
+    now - artifact.at < 15 * minute &&
+    now - artifact.at >= minute &&
+    state.lastArtifact !== artifact.id
+  ) {
+    return {
+      ...offer(
+        'export',
+        'Sir, I can turn the result you just made into a PDF. Want me to do that?',
+        'Sir, is result ki PDF bana doon?',
+        hi ? 'PDF banao' : 'Create PDF',
+        'pdf',
+      ),
+      artifactId: artifact.id,
+      version: artifact.version,
+    };
+  }
+  if (!preview && now - activeSince < 50 * minute) return;
+  return offer(
+    'break',
+    preview
+      ? 'Sir, would you like a five-minute break timer?'
+      : 'Sir, you’ve been active for a while. Want a five-minute break timer?',
+    'Sir, paanch minute ka break timer laga doon?',
+    hi ? 'Timer lagao' : 'Start timer',
+    'timer',
+  );
+}
+function remember(p, offer, index, now = Date.now()) {
+  const last = p.checkIns || {};
+  const next = new Date(now);
+  next.setHours(offer.action === 'quiet' && index === 0 ? 8 : 24, 0, 0, 0);
+  const same = offer.day === last.day;
+  p.checkIns = {
+    day: offer.day,
+    count: (same ? last.count || 0 : 0) + (index === undefined ? 1 : 0),
+    night: offer.kind === 'night' || (same && last.night),
+    lastArtifact: offer.artifactId || last.lastArtifact,
+    until:
+      index === 2 || (index === 0 && offer.action === 'quiet')
+        ? +next
+        : now + (index === 1 ? 30 : 120) * minute,
+  };
+}
+function response(offer, text) {
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, '');
+  if (/^(?:yes|yes please|sure|go ahead|do it|haan|ha|kar do|theek hai)$/.test(t)) return 0;
+  if (/^(?:no|later|no thanks|not now|baad mein|abhi nahi|nahi)$/.test(t)) return 1;
+  if (/^(?:quiet today|aaj nahi)$/.test(t)) return 2;
+  return offer.labels.findIndex((l) => l.toLowerCase() === t);
+}
+module.exports = { suggest, remember, response };

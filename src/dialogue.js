@@ -61,7 +61,11 @@ function selection(s, text, choices) {
   if (numbers.includes(t)) return numbers.indexOf(t);
   if (/^(?:pehla|pehli|doosra|dusra|teesra)$/.test(t)) return /^p/.test(t) ? 0 : /^d/.test(t) ? 1 : 2;
   if (t.length < 3) return -1;
-  const matches = choices.filter((c) => c.label.toLowerCase().includes(t));
+  const matches = choices.filter(
+    (c) =>
+      c.label.toLowerCase() === t ||
+      c.label.toLowerCase().split(' · ')[0].replace(/^@/, '') === t.replace(/^@/, ''),
+  );
   return matches.length === 1 ? choices.indexOf(matches[0]) : -1;
 }
 function answer(q, j, s, index, product) {
@@ -70,6 +74,15 @@ function answer(q, j, s, index, product) {
   const choice = choicesFor(j, s)[index];
   if (!choice && !product) throw Error('Choose a listed option.');
   switch (s.need) {
+    case 'contact':
+      s.contact = choice.key;
+      break;
+    case 'format':
+      s.value = choice.key;
+      break;
+    case 'duration':
+      s.value = product || choice.key;
+      break;
     case 'market':
       s.market = choice.key;
       break;
@@ -113,11 +126,15 @@ function reply(q, raw) {
         s.need === 'product'
           ? t.match(/^(?:look for|try|search for|model is|the model is) (.{1,180})$/i)?.[1]
           : null;
-      const fresh = prompt?.id === j.id && prompt.step === s.id && Date.now() < prompt.until;
+      const fresh =
+        prompt?.id === j.id &&
+        prompt.step === s.id &&
+        (!prompt.questionId || prompt.questionId === s.questionId) &&
+        Date.now() < prompt.until;
       // Only a short, immediate answer to the question Jarvis actually asked
       // can be taken as a bare product name. Leave new requests alone.
+      if (!fresh) continue;
       if (
-        fresh &&
         s.need === 'product' &&
         !product &&
         t.length <= 100 &&
@@ -131,7 +148,23 @@ function reply(q, raw) {
         require('./router').plan(t, 'offline', j.language).scope === 'hint'
       )
         product = t;
-      if (!fresh && /^(?:\d+|first|second|third|fourth|fifth)$/i.test(t)) continue;
+      if (s.need === 'duration') {
+        if (/^\d+$/.test(t)) {
+          q.prompt = prompt;
+          throw Error(
+            j.language === 'hinglish'
+              ? 'Seconds, minutes ya hours? Jaise ' + t + ' minutes.'
+              : 'Seconds, minutes or hours? Try “' + t + ' minutes”.',
+          );
+        }
+        const duration = t.replace(/^for /i, '').replace(/\b(?:mins?|minute ka)$/i, 'minutes');
+        if (
+          /^[\w -]{1,40}(?:seconds?|minutes?|hours?)$/i.test(duration) &&
+          require('./router').plan('Set a timer for ' + duration, 'offline', 'english').action?.kind ===
+            'timer'
+        )
+          product = duration;
+      }
       const choices = choicesFor(j, s);
       const index = selection(s, t, choices);
       if (product || choices[index]) candidates.push({ j, s, index, product });

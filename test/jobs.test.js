@@ -387,9 +387,19 @@ test('complete Chrome → compare → recheck → Discord → cleanup with mocke
   q.control({ op: 'resume', id: j.id });
   await idle(q);
   assert.equal(j.status, 'waiting');
-  p.contacts = vault.seal(JSON.stringify([user]));
-  q.control({ op: 'resume', id: j.id });
+  assert.equal(j.steps[4].need, 'contact');
+  const selection = agent.snapshot().jobs[0].steps[4];
+  await agent.control({
+    op: 'answer',
+    id: j.id,
+    step: 4,
+    index: 0,
+    questionId: selection.questionId,
+    need: 'contact',
+    label: selection.options[0],
+  });
   await idle(q);
+  p.contacts = vault.seal(JSON.stringify([user]));
   assert.equal(j.status, 'completed', JSON.stringify(j.steps));
   assert.deepEqual(events, ['chrome', 'verify', 'verify', 'message', 'cleanup']);
   assert.equal(j.steps[4].receipt, '99999999999999999');
@@ -604,9 +614,11 @@ test('conversation answers the current question only and continues without repea
   await idle(q);
   assert.equal(j.status, 'waiting');
   assert.equal(reply(q, 'Set a timer for 10 minutes'), false);
+  q.prompt = { id: j.id, step: 1, questionId: j.steps[1].questionId, until: Date.now() + 30000 };
   assert.equal(reply(q, 'In Canada'), true);
   await idle(q);
   assert.equal(j.steps[1].market, 'CA');
+  q.prompt = { id: j.id, step: 1, questionId: j.steps[1].questionId, until: Date.now() + 30000 };
   assert.equal(reply(q, 'Use the second one'), true);
   await idle(q);
   assert.equal(j.status, 'completed');

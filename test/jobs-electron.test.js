@@ -125,6 +125,23 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await main.click('nav [data-page=activity]');
       await main.click('#localRequests summary');
       await main.waitForSelector('#archive [data-action=inspect]');
+      await main.click('nav [data-page=home]');
+      await main.evaluate(() => call('cancel'));
+      await main.evaluate(() => call('checkInPreview'));
+      await pill.waitForSelector('#invite button');
+      await shot('invite');
+      await pill.click('#invite button:nth-child(2)');
+      await main.waitForFunction(() => view.text?.includes('another time'));
+      await ask('set a timer');
+      await state('set a timer', 'waiting');
+      await main.waitForSelector('#contextBar [data-action=answer]');
+      await shot('question');
+      await main.click('#contextBar [data-action=answer]');
+      await state('set a timer', 'completed');
+      await ask('Build a SIP calculator then export it');
+      await state('then export it', 'waiting');
+      await main.click('#contextBar [data-action=answer]:text-is("PDF")');
+      await state('then export it', 'completed');
       assert.deepEqual(errors, []);
     },
   );

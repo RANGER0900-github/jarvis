@@ -129,3 +129,40 @@
 #storageNotice {
   color: #ffc79c;
 }
+#checkInSettings input {
+  width: auto;
+  accent-color: #9d90ff;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.answerOptions small {
+  font-size: 12px;
+  color: #afbdd5;
+}
+#clarifySelect {
+  flex: 1;
+  min-width: 130px;
+  max-width: 360px;
+  border: 1px solid #8479ca85;
+  border-radius: 12px;
+  background: #15132a;
+  color: #d1ceff;
+  padding: 8px 12px;
+  font: inherit;
+}
+#contextBar :is([data-action='choose'], [data-action='invite']:first-child, [data-action='answer']) {
+  background: linear-gradient(120deg, #383264, #183d53);
+  color: #ebfaff;
+  border-color: #99d8ff40;
+}
+#contextBar .answerOptions button:hover {
+  border-color: #96e7fe;
+  color: white;
+}
+#contextBar .checkIn {
+  justify-content: center;
+}
+#contextBar :is(button, select):focus-visible {
+  outline: 2px solid #92dcfb;
+  outline-offset: -2px;
+}

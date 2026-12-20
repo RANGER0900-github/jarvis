@@ -355,4 +355,19 @@ body.compact {
   background: #ffffff21;
   color: white;
 }
-#track .broken {background:#ffb787}
+#track .broken {
+  background: #ffb787;
+}
+#invite:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 12px 15px;
+  -webkit-app-region: no-drag;
+}
+#invite button {
+  font-size: 13px;
+  border-radius: 20px;
+  padding: 9px 16px;
+  width: auto;
+}
