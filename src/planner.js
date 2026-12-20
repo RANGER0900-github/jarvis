@@ -140,7 +140,11 @@ function build(raw, settings = {}) {
     }
     const spec = require('./questions').identify(t);
     if (spec) {
-      const n = add(spec.scope === 'studio' ? 'research' : 'command', spec.title, spec);
+      const n = add(
+        spec.scope === 'studio' && spec.need !== 'design' ? 'research' : 'command',
+        spec.title,
+        spec,
+      );
       if (spec.scope === 'studio') {
         source = n;
         price = undefined;

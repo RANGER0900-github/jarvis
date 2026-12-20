@@ -327,6 +327,29 @@ class Agent {
     let command = d.text;
     const form = questions.form(d, j.language);
     if (form && !s.fields) throw Object.assign(question(d.need, form.prompt), { form });
+    if (d.need === 'design') {
+      enabled(p, 'projectTools');
+      if (s.fields.image) {
+        enabled(p, 'media');
+        enabled(p, 'files');
+      }
+      const content = questions.design(s.fields);
+      check();
+      commit();
+      const a = library.save(content);
+      delete s.fields;
+      if (this.queue.active.size === 1) {
+        this.library.select(a.id);
+        await this.show(a, signal);
+      }
+      return {
+        text: 'Visual brief saved.',
+        artifactId: a.id,
+        version: a.version,
+        verified: true,
+        evidence: 'saved revision checked',
+      };
+    }
     const filled = form && questions.item(d, s.fields);
     if (filled?.op === 'research') command = filled.query;
     if (d.need === 'duration') {

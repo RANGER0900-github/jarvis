@@ -953,6 +953,7 @@ function jobDone(j) {
             : completed.length + ' steps completed.') +
           ' ' +
           (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
+  if (failed && !problem?.need && problem?.error) lastIssue = health.category(problem.error);
   const clarification = problem?.need || problem?.tool === 'clarify';
   const entry = {
     title: clarification
@@ -1432,6 +1433,25 @@ function startJobs() {
   }, 10000).unref();
 }
 
+const health = require('./health');
+let lastIssue;
+function diagnostics() {
+  return health.report({
+    p: settings,
+    folder: dataDir,
+    file,
+    detected,
+    cloud,
+    mic: microphone,
+    ready: audioReady,
+    queue: agent?.queue,
+    routing: models.routing,
+    connected: browser?.active,
+    utility,
+    environment,
+    latest: lastIssue,
+  });
+}
 function chooseProject(id, label) {
   if (
     !projectChoice ||
@@ -1461,8 +1481,9 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
     if (match && chooseProject(projectChoice.id, match)) return;
     projectChoice = null;
   }
+  const diagnosis = !editing && health.identify(query);
   const intent = !editing && (chosen || require('./continuity').intent(query));
-  if (intent && (current || agent?.queue.busy)) {
+  if ((intent || diagnosis) && (current || agent?.queue.busy)) {
     respondInPlace('Finish active work before changing project context.');
     return;
   }
@@ -1503,7 +1524,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
     respondInPlace(proactive ? 'Check-ins are on.' : 'Check-ins are off.');
     return;
   }
-  if (!intent && agent && !require('./tasks').hasSecret(query)) {
+  if (!diagnosis && !intent && agent && !require('./tasks').hasSecret(query)) {
     try {
       if (!editing && jobControl(query)) {
         if (view.phase === 'listening') idle();
@@ -1554,9 +1575,11 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   if (!agent) send(audio, 'suspend', { interrupt: settings.interrupt && voice });
   let title = 'Jarvis';
   try {
-    let item = intent
-      ? { scope: 'continuity', title: 'Project memory' }
-      : contextual(plan(query, settings.provider, settings.language), query, { library, browser });
+    let item = diagnosis
+      ? { scope: 'health', title: 'System health' }
+      : intent
+        ? { scope: 'continuity', title: 'Project memory' }
+        : contextual(plan(query, settings.provider, settings.language), query, { library, browser });
     if (editing && item.scope === 'model' && library?.active)
       item = { scope: 'studio', op: 'edit', title: 'Revising your artifact', query };
     task.scope = item.scope;
@@ -1590,67 +1613,71 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       if (!(await confirmAction('Continue with this follow-up?', query))) throw Error('Cancelled.');
       signal.throwIfAborted();
     }
-    const result = intent
-      ? await require('./continuity').run(intent, {
-          workspace,
-          library,
-          models,
-          settings,
-          signal,
-          confirm: confirmAction,
-          queue: agent?.queue,
-          selectProject,
-          open: openPanel,
-          clearHistory: () => {
-            history = [];
-          },
-        })
-      : await execute(item, {
-          library,
-          stage,
-          panel,
-          tavily: settings.tavilyKey ? () => vault.open(settings.tavilyKey) : null,
-          show: (a) => studio.show(a, signal),
-          exportArtifact: (a, fmt) => studio.exportArtifact(a, fmt, signal),
-          decode: (...args) => studio.decode(...args),
-          progress(progress) {
-            if (!signal.aborted) render({ phase: 'working', query, title: progress.label, progress });
-          },
-          signal,
-          settings,
-          desktop,
-          browser,
-          models,
-          utility,
-          last: history[0],
-          workspace,
-          selectProject,
-          route(name) {
-            if (!signal.aborted) {
-              clearTimeout(ticker);
-              ticker = setTimeout(() => {
-                if (current === task && view.phase === 'working')
-                  render({ ...view, title: name + ' · Still waiting' });
-              }, 7000);
-              title = name;
-              render({ phase: 'working', query, title });
-            }
-          },
-          capture,
-          mute: () => updatePrefs({ mic: false }),
-          open: openPanel,
-          confirm: confirmAction,
-          async uncover() {
-            shouldOverlay = true;
-            hide();
-            if (
-              (main.isFocused() && !['volume', 'media', 'launch'].includes(item.action?.op)) ||
-              item.scope === 'vision'
-            )
-              main.hide();
-            await delay(180);
-          },
-        });
+    const result = diagnosis
+      ? diagnosis === 'report'
+        ? diagnostics()
+        : await health.repair(diagnosis, { settings, signal, browser, confirm: confirmAction })
+      : intent
+        ? await require('./continuity').run(intent, {
+            workspace,
+            library,
+            models,
+            settings,
+            signal,
+            confirm: confirmAction,
+            queue: agent?.queue,
+            selectProject,
+            open: openPanel,
+            clearHistory: () => {
+              history = [];
+            },
+          })
+        : await execute(item, {
+            library,
+            stage,
+            panel,
+            tavily: settings.tavilyKey ? () => vault.open(settings.tavilyKey) : null,
+            show: (a) => studio.show(a, signal),
+            exportArtifact: (a, fmt) => studio.exportArtifact(a, fmt, signal),
+            decode: (...args) => studio.decode(...args),
+            progress(progress) {
+              if (!signal.aborted) render({ phase: 'working', query, title: progress.label, progress });
+            },
+            signal,
+            settings,
+            desktop,
+            browser,
+            models,
+            utility,
+            last: history[0],
+            workspace,
+            selectProject,
+            route(name) {
+              if (!signal.aborted) {
+                clearTimeout(ticker);
+                ticker = setTimeout(() => {
+                  if (current === task && view.phase === 'working')
+                    render({ ...view, title: name + ' · Still waiting' });
+                }, 7000);
+                title = name;
+                render({ phase: 'working', query, title });
+              }
+            },
+            capture,
+            mute: () => updatePrefs({ mic: false }),
+            open: openPanel,
+            confirm: confirmAction,
+            async uncover() {
+              shouldOverlay = true;
+              hide();
+              if (
+                (main.isFocused() && !['volume', 'media', 'launch'].includes(item.action?.op)) ||
+                item.scope === 'vision'
+              )
+                main.hide();
+              await delay(180);
+            },
+          });
     if (signal.aborted) return;
     if (
       result.verified === false ||
@@ -1713,6 +1740,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   } catch (e) {
     if (signal.aborted) return;
     endProgress();
+    lastIssue = health.category(e);
     logTask(task, 'failed');
     current = null;
     clearTimeout(ticker);
@@ -1898,6 +1926,13 @@ async function handle(win, name, arg) {
   if (!settings.setup && !['ready', 'quit', 'min', 'setup', 'providerLink'].includes(name))
     throw Error('Complete the setup steps first.');
   switch (name) {
+    case 'copyDiagnostics':
+      if (locked || !settings.setup) throw Error('Unlock Jarvis first.');
+      clipboard.writeText(diagnostics().detail);
+      return;
+    case 'diagnostics':
+      if (locked || !settings.setup) throw Error('Unlock Jarvis first.');
+      return diagnostics();
     case 'chooseProject':
       return chooseProject(arg?.id, arg?.label);
     case 'ready':

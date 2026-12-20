@@ -14,14 +14,15 @@ class Orb {
     this.last = 0;
     this.frame = (t) => {
       if (!this.enabled || document.hidden) return;
-      if (t - this.last >= (this.phase === 'idle' ? 42 : 27) || !this.last) {
+      if (t - this.last >= (this.phase === 'idle' ? 100 : 15) || !this.last) {
         this.time += Math.min(0.055, (t - this.last) / 1000);
         this.last = t;
         this.level += (this.target - this.level) * 0.4;
         this.target *= 0.88;
         this.draw(this.motion ? this.time : 1.7);
       }
-      if (this.motion) this.raf = requestAnimationFrame(this.frame);
+      if (this.motion && !['idle', 'compact'].includes(this.phase))
+        this.raf = requestAnimationFrame(this.frame);
     };
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
@@ -70,7 +71,13 @@ class Orb {
       g.globalAlpha = alpha;
       g.fillRect(x - r, y - r, 2 * r, 2 * r);
     };
-    glow(-48, -52, 146, '#167dff', 0.19 + a * 0.1);
+    glow(
+      -48,
+      -52,
+      146,
+      this.phase === 'error' ? '#ff922d' : this.phase === 'done' ? '#42e7b0' : '#167dff',
+      0.19 + a * 0.1,
+    );
     glow(54, 41, 154, '#7835fd', 0.23);
     glow(8, 18, 115, '#213ec7', 0.24);
     g.rotate(-0.32 + 0.13 * sin(0.7 * t));

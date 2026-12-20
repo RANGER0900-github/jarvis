@@ -39,6 +39,10 @@
     if (s.form) {
       const fields = s.form.fields
         .map((f) => {
+          if (f.type === 'image')
+            return '<label>Image · optional<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-images></label><div class="thumbnails"></div>';
+          if (f.type === 'color')
+            return '<label>Accent<input type="color" name="color" value="#7963ff"></label>';
           if (f.type === 'multi')
             return (
               '<fieldset><legend>' +
@@ -328,6 +332,34 @@
     call('prefs', { awareness: e.target.checked }).catch((e) => msg(e.message));
   $('excludedApps').onchange = (e) =>
     call('prefs', { excludedApps: e.target.value }).catch((e) => msg(e.message));
+  async function diagnostics(copy = false) {
+    try {
+      const report = await call('diagnostics');
+      $('healthRows').innerHTML = report.rows
+        .map(
+          (row) =>
+            '<div class="row"><span>' +
+            safe(row.label) +
+            '</span><span class="' +
+            (row.issue ? 'issue' : '') +
+            '">' +
+            safe(row.note) +
+            '</span></div>',
+        )
+        .join('');
+      if (copy) {
+        await call('copyDiagnostics');
+        msg('Report copied.');
+      }
+    } catch (e) {
+      msg(e.message);
+    }
+  }
+  $('diagnosticPanel').ontoggle = () => {
+    if ($('diagnosticPanel').open) diagnostics();
+  };
+  $('refreshHealth').onclick = () => diagnostics();
+  $('copyHealth').onclick = () => diagnostics(true);
   $('manners').onchange = (e) => {
     const el = e.target;
     if (!el.dataset.social || !el.reportValidity()) return;
@@ -430,6 +462,47 @@
   }
   bar.oninput = (e) => {
     if (e.target.type === 'range') e.target.nextElementSibling.textContent = e.target.value + '%';
+  };
+  bar.onchange = async (e) => {
+    if (!e.target.hasAttribute('data-images')) return;
+    const form = e.target.form,
+      strip = form.querySelector('.thumbnails');
+    const revision = Symbol();
+    form.revision = revision;
+    strip.replaceChildren();
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      for (const file of [...e.target.files].slice(0, 4)) {
+        if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 8e6)
+          throw Error('Choose photos up to 8 MB each.');
+        const picture = await createImageBitmap(file);
+        if (form.revision !== revision) {
+          picture.close();
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 640 / Math.max(picture.width, picture.height));
+        canvas.width = Math.max(1, Math.round(picture.width * scale));
+        canvas.height = Math.max(1, Math.round(picture.height * scale));
+        canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+        picture.close();
+        const label = document.createElement('label'),
+          input = document.createElement('input'),
+          img = document.createElement('img');
+        input.type = 'radio';
+        input.name = 'image';
+        input.checked = !strip.children.length;
+        img.alt = file.name;
+        img.src = input.value = canvas.toDataURL('image/jpeg', 0.74);
+        label.append(input, img);
+        strip.append(label);
+      }
+    } catch (err) {
+      msg(err.message);
+    } finally {
+      if (form.revision === revision) button.disabled = false;
+    }
   };
   bar.onsubmit = async (e) => {
     e.preventDefault();

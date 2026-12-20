@@ -152,6 +152,11 @@
         <div class="row"><label><input id="proactive" type="checkbox"> Personal check-ins</label><button type="button" class="secondary" id="previewInvite">Preview</button></div>
         <p class="fine">Offer a break, suggest a PDF after a result, or check in once between 1 and 4 AM. Adjust the daily limit below. Uses local idle time and Jarvis activity. No screen recording. Preview replies take effect.</p>
       </section>
+      <details class="integration" id="diagnosticPanel"><summary>System health</summary>
+      <p class="fine">Local status only. Use “Test Ollama” or “Repair browser connection” in the assistant for live checks.</p>
+      <button id="refreshHealth" class="secondary">Check again</button>
+      <button id="copyHealth" class="secondary">Copy redacted report</button>
+      <div id="healthRows" aria-live="polite"></div></details>
       <details class="integration" id="manners"><summary>Personality and quiet hours</summary>
       <div class="jobGrid">
       <label>Style<select data-social="personality"><option value="jarvis">Jarvis · Warm</option><option value="professional">Professional</option><option value="friendly">Friendly</option><option value="focus">Focus · Silent</option><option value="custom">Custom · Use voice direction</option></select></label>
@@ -180,7 +185,7 @@
     <label>Model calls per job<input name="calls" type="number" min="1" max="100" required></label>
     <label>Estimated tokens per job<input name="tokens" type="number" min="1000" max="500000" required></label>
     <button class="primary">Save preferences</button></div></form></details>
-      <p class="fine">Jarvis 4.8.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+      <p class="fine">Jarvis 4.9.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
     </div>
   </section>
 </main>

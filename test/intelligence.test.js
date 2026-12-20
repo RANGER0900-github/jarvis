@@ -148,3 +148,30 @@ test('goals are local, editable, isolated by project and checked on completion',
   await run(intent('Complete goal landing'), ctx);
   assert.equal(goals(w).length, 0);
 });
+test('health reports omit paths, project text, endpoints and provider credentials', () => {
+  const health = require('../src/health');
+  const profile = { id: 'gemini', secret: 'never-show-secret', base: 'https://private.invalid' };
+  const report = health.report({
+    p: { profiles: { gemini: profile }, mic: true, project: 'private-name' },
+    folder: __dirname,
+    file: () => __filename,
+    detected: {},
+    cloud: {},
+    mic: 'error',
+    ready: true,
+    queue: { warning: 'private-name' },
+    routing: { status: () => ({ cooldown: 9 }) },
+    connected: false,
+    environment: {},
+  });
+  assert.doesNotMatch(JSON.stringify(report), /private-name|never-show-secret|private.invalid/);
+  assert.match(report.detail, /Cooldown/);
+  assert.equal(report.private, true);
+  assert.doesNotMatch(health.category('http 401 never-show-secret'), /never-show-secret/);
+});
+test('design answers are data and cannot add scripts or remote references', () => {
+  const result = questions.design({ title: '<script>alert(1)</script>', color: '#ff00ff' });
+  assert.doesNotMatch(result.html, /<script>/);
+  assert.throws(() => questions.design({ title: 'Test', image: 'https://example.com' }));
+  assert.throws(() => questions.design({ title: 'Test', color: 'red; background:url(x)' }));
+});

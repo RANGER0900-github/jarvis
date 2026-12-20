@@ -19,3 +19,7 @@ Choose a style, quiet hours, captions and check-in categories in Settings. Try �
 ## 4.8.0 · Project recaps and local goals
 
 Try “add goal finish mobile layout”, “show my goals”, “complete goal mobile layout” or “continue last project”. Inspect local goals in Workspace. “Forget this conversation” clears local chat summaries and disconnects active chats. Remote records and execution receipts are retained. Existing profiles get a backup before migration.
+
+## 4.9.0 · Interactive briefs and local diagnostics
+
+Try “Create a visual brief”, choose up to four pictures and pick a reference and color. Run “Check your health” or see System health under Settings. Diagnostics stay local. Explicit “Test Ollama” checks the configured local server. Run node --test test/stress.js for the offline load suite.

@@ -59,7 +59,7 @@ test('clarification survives Full access and remains separate from approval', as
     assert.equal(executed, access === 'full' ? 1 : 0);
   }
 });
-test('100 competing answer clicks execute once, a custom voice duration works too', async () => {
+test('1,000 competing answer clicks execute once, a custom voice duration works too', async () => {
   const calls = [];
   const agent = new Agent({
     settings: { ...settings },
@@ -89,7 +89,7 @@ test('100 competing answer clicks execute once, a custom voice duration works to
     questionId: step.questionId,
   };
   await assert.rejects(agent.control({ ...button, questionId: 'stale' }));
-  const clicks = await Promise.allSettled(Array.from({ length: 100 }, () => agent.control(button)));
+  const clicks = await Promise.allSettled(Array.from({ length: 1000 }, () => agent.control(button)));
   assert.equal(clicks.filter((x) => x.status === 'fulfilled').length, 1);
   await settle(q);
   assert.deepEqual(calls, [300000]);

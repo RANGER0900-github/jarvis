@@ -8,7 +8,7 @@ const { _electron: electron } = require('playwright-core');
 if (process.env.JARVIS_ELECTRON_TEST === '1')
   test(
     'Main assistant plans requests, exports PDF, handles natural replies in place and recovers after restart',
-    { timeout: 75000 },
+    { timeout: 140000 },
     async (t) => {
       const root = path.resolve(__dirname, '..'),
         profile = fs.mkdtempSync(path.join(root, '.jarvis-test-'));
@@ -142,6 +142,56 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await state('then export it', 'waiting');
       await main.click('#contextBar [data-action=answer]:text-is("PDF")');
       await state('then export it', 'completed');
+      await ask('remind me to stretch');
+      await state('stretch', 'waiting');
+      await main.waitForSelector('.answerForm input[type=date]');
+      const tomorrow = new Date(Date.now() + 86400000);
+      await main.fill(
+        'input[name=date]',
+        tomorrow.getFullYear() +
+          '-' +
+          String(tomorrow.getMonth() + 1).padStart(2, '0') +
+          '-' +
+          String(tomorrow.getDate()).padStart(2, '0'),
+      );
+      await main.fill('.answerForm input[name=time]', '14:15');
+      await shot('calendar');
+      await main.click('.answerForm button');
+      await state('stretch', 'completed');
+      await ask('set a timer');
+      await pill.waitForSelector('#invite button:text-is("15 min")');
+      await pill.click('#invite button:text-is("15 min")');
+      await poll((j) => j.steps[0].value === '15 minutes' && j.status === 'completed');
+      await ask('Add goal test the release');
+      await pill.waitForSelector('#approve');
+      await pill.click('#approve');
+      await main.waitForFunction(() => view.text?.includes('Goal saved'));
+      await ask('Show my goals');
+      await main.waitForFunction(() => view.text?.includes('test the release'));
+      await ask('Check your health');
+      await main.waitForFunction(() => view.title === 'System health' && view.detail?.includes('Free space'));
+      await main.click('nav [data-page=settings]');
+      await main.click('#diagnosticPanel summary');
+      await main.waitForSelector('#healthRows .row');
+      await main.click('#manners summary');
+      await main.selectOption('[data-social=personality]', 'professional');
+      await main.waitForFunction(() => snapshot.prefs.personality === 'professional');
+      await main.click('nav [data-page=home]');
+      await ask('Find me a good laptop');
+      await state('good laptop', 'waiting');
+      await main.click('label:has-text("Gaming") span');
+      await main.fill('.answerForm input[name=budget]', 'INR 80000');
+      await shot('brief');
+      await main.click('#contextBar [data-action=cancel]');
+      await state('good laptop', 'cancelled');
+      await ask('Create a visual brief');
+      await state('visual brief', 'waiting');
+      await main.fill('.answerForm input[name=title]', 'Northern Lights');
+      await main.setInputFiles('.answerForm input[type=file]', path.join(root, 'docs', 'preview.jpg'));
+      await main.waitForSelector('.thumbnails img');
+      await shot('design');
+      await main.click('.answerForm button');
+      await state('visual brief', 'completed');
       assert.deepEqual(errors, []);
     },
   );

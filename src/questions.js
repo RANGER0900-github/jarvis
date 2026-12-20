@@ -11,6 +11,8 @@ function identify(text) {
     return { need: 'song', scope: 'browser', title: 'Play on YouTube' };
   if (/^(?:deep )?research(?: (?:on|about))?$/i.test(t))
     return { need: 'topic', scope: 'studio', title: 'Research public sources', deep: /^deep/i.test(t) };
+  if (/^(?:build|make|create|design) (?:a )?(?:visual|design|creative) brief$/i.test(t))
+    return { need: 'design', title: 'Create visual brief', scope: 'studio' };
   const rem = t.match(/^(?:remind me|(?:set|create) (?:a )?reminder)(?: to (.+))?$/i);
   if (rem && parseUtility(t)?.kind !== 'reminder')
     return { need: 'reminder', scope: 'utility', title: 'Set reminder', message: rem[1] };
@@ -31,6 +33,14 @@ function form(d, lang) {
   const hi = lang === 'hinglish',
     field = (key, type, label, extra = {}) => ({ key, type, label, ...extra });
   const spec = {
+    design: [
+      hi ? 'Title, rang aur image chuniye.' : 'Choose a title, accent and optional image.',
+      [
+        field('title', 'text', 'Title'),
+        field('color', 'color', 'Accent'),
+        field('image', 'image', 'Reference image'),
+      ],
+    ],
     volume: [
       hi ? 'Volume kitna rakhu?' : 'What volume should I set?',
       [field('volume', 'range', 'Volume %', { min: 0, max: 100, value: 30 })],
@@ -75,6 +85,19 @@ function publicInput(x) {
 function resolve(d, v, now = Date.now()) {
   if (!v || typeof v !== 'object') throw Error('Answer the question first.');
   switch (d.need) {
+    case 'design': {
+      const title = plain(v.title, 80);
+      const color = v.color || '#7963ff';
+      if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error('Choose a valid color.');
+      if (
+        v.image &&
+        (typeof v.image !== 'string' ||
+          v.image.length > 320000 ||
+          !/^data:image\/jpeg;base64,\/9j\/[a-z0-9+/]+=*$/i.test(v.image))
+      )
+        throw Error('Choose a smaller photo.');
+      return { title, color, image: v.image || '' };
+    }
     case 'volume': {
       const n = plain(v.volume, 4);
       if (!/^\d{1,3}$/.test(n) || +n > 100) throw Error('Choose 0 to 100 percent.');
@@ -125,6 +148,8 @@ function spoken(d, text) {
     case 'song':
     case 'topic':
       return { [d.need]: t };
+    case 'design':
+      return { title: t };
     case 'volume': {
       const m = t.match(/^(\d{1,3})\s*(?:%|percent)?$/i);
       if (m) return { volume: m[1] };
@@ -172,4 +197,21 @@ function item(d, v) {
       query: v.topic || [d.product, ...v.uses, 'budget', v.budget].join(' '),
     };
 }
-module.exports = { identify, form, resolve, spoken, item };
+function design(fields) {
+  const { title, color, image } = resolve({ need: 'design' }, fields);
+  const escape = title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const html =
+    '<style>body{margin:0;color:#f8f6ff;font:16px system-ui;background:#10111b}article{margin:6vw;padding:6vw;background:linear-gradient(145deg,' +
+    color +
+    '47,transparent);border-radius:24px}small{letter-spacing:.18em}h1{font-size:clamp(30px,6vw,80px);letter-spacing:-.055em;overflow-wrap:anywhere}figure{margin:0;border-radius:20px;overflow:hidden;min-height:12vh;background:' +
+    color +
+    '}img{width:100%;display:block}footer{margin-top:18px;font-family:monospace}</style><article><small>CREATIVE DIRECTION &nbsp; / &nbsp; 01</small><h1>' +
+    escape +
+    '</h1><figure>' +
+    (image ? '<img alt="Selected reference" src="' + image + '">' : '') +
+    '</figure><footer>ACCENT &nbsp; ' +
+    color +
+    '</footer></article>';
+  return { kind: 'app', title, html };
+}
+module.exports = { design, identify, form, resolve, spoken, item };
