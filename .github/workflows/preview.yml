@@ -1,0 +1,46 @@
+name: Stage tested preview
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tested version without v
+        type: string
+        required: true
+      run:
+        description: Successful Windows workflow run ID for that tag
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Match tested tag, main history, draft and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[45]\.[0-9]+\.[0-9]+$ && $RUN_ID =~ ^[0-9]+$ ]]
+          tag=v$VERSION
+          sha=$(git rev-parse "$tag^{commit}")
+          git merge-base --is-ancestor "$sha" HEAD
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --arg tag "$tag" '.head_sha==$sha and .head_branch==$tag and .path==".github/workflows/windows.yml" and .event=="workflow_dispatch" and .conclusion=="success"'
+          gh release view "$tag" --json isDraft,isPrerelease,targetCommitish | jq -e --arg sha "$sha" '.isDraft and .isPrerelease and .targetCommitish==$sha'
+          gh run download "$RUN_ID" --name Jarvis-Windows-x64 --dir bundle
+          cd bundle
+          files=("Jarvis-Setup-$VERSION-x64.exe" "Jarvis-$VERSION-Windows-x64.zip" "Jarvis-$VERSION-Source.zip" Charon-Hinglish.wav Jarvis-4.0-Preview.mp4)
+          for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
+          diff <(sha256sum "${files[@]}" | sort) <(tr -d '\r' < SHA256SUMS.txt | sort)
+          gh release upload "$tag" --clobber "${files[@]}" SHA256SUMS.txt
