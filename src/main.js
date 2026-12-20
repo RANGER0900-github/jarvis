@@ -98,6 +98,8 @@ Object.assign(defaults, {
   summaries: true,
   updates: true,
   proactive: false,
+  awareness: false,
+  excludedApps: [],
   imageModel: 'auto',
   videoModel: 'auto',
   researchMode: 'quick',
@@ -364,6 +366,19 @@ function updatePrefs(input) {
   const next = { ...settings };
   for (const k of ['mic', 'browser', 'desktop', 'speaks', 'motion', 'startup', 'miniPanel'])
     if (typeof input[k] === 'boolean') next[k] = input[k];
+  if (typeof input.awareness === 'boolean') next.awareness = input.awareness;
+  if (typeof input.excludedApps === 'string')
+    next.excludedApps = input.excludedApps
+      .toLowerCase()
+      .split(',')
+      .map((s) => s.trim().replace(/\.exe$/, ''))
+      .filter((s) => /^[a-z0-9._ -]{1,70}$/.test(s))
+      .slice(0, 50);
+  if (next.awareness !== settings.awareness || input.excludedApps !== undefined) {
+    patterns?.reset();
+    environment = { quiet: next.awareness && windows };
+    if (offer?.pattern) cancel();
+  }
   if (typeof input.voice === 'string') next.voice = input.voice.slice(0, 160);
   if (typeof input.rate === 'number' && input.rate >= 0.7 && input.rate <= 1.4) next.rate = input.rate;
   selectVoice(next, input);
@@ -1151,8 +1166,69 @@ function jobControl(text) {
 const initiative = require('./initiative');
 let activeSince = Date.now(),
   offer;
+const awareness = require('./awareness');
+let patterns,
+  sampling = false,
+  environment = {};
+function quietNow() {
+  return awareness.quiet(settings, environment);
+}
+async function sampleEnvironment() {
+  if (
+    !windows ||
+    locked ||
+    sampling ||
+    exiting ||
+    !settings.setup ||
+    !awareness.permitted(settings) ||
+    !patterns
+  )
+    return;
+  if (powerMonitor.getSystemIdleTime() >= 90) {
+    patterns.reset();
+    activeSince = Date.now();
+    return;
+  }
+  const project = settings.project;
+  sampling = true;
+  try {
+    const signal = await desktop.invoke({
+      op: 'context',
+      learn: !current && !agent?.queue.busy,
+      excluded: settings.excludedApps,
+    });
+    if (locked || exiting || project !== settings.project || !awareness.permitted(settings)) return;
+    environment = signal;
+    if (quietNow()) {
+      patterns.reset();
+      if (view.invitation) cancel();
+      stopAside();
+      return;
+    }
+    if (current || agent?.queue.busy || approval || speechId || view.phase !== 'idle') return;
+    const detected = patterns.sample(signal.app);
+    if (
+      detected?.mode === 'auto' &&
+      settings.access === 'full' &&
+      settings.background &&
+      !agent.queue.list().some((j) => !j.saved && j.status === 'waiting') &&
+      !browser.videoTarget() &&
+      !main.isFullScreen() &&
+      patterns.claim(detected)
+    ) {
+      await submit('Open ' + detected.to);
+    } else if (detected?.mode === 'suggest' && settings.proactive) checkIn();
+  } catch {
+    environment = { quiet: true, unavailable: true };
+    patterns.reset();
+  } finally {
+    sampling = false;
+  }
+}
+
 function checkIn(preview = false) {
   if (!agent || exiting || locked || !settings.setup || (!preview && !settings.proactive)) return;
+  if (!preview && quietNow()) return;
   const idleSeconds = powerMonitor.getSystemIdleTime();
   if (idleSeconds >= 90) activeSince = Date.now();
   const busy =
@@ -1172,6 +1248,7 @@ function checkIn(preview = false) {
     busy,
     idleSeconds,
     artifact: library?.active,
+    pattern: awareness.permitted(settings) ? patterns?.pending : null,
     preview,
   });
   if (!candidate) {
@@ -1235,6 +1312,14 @@ function takeOffer(id, index) {
     respondInPlace('The result changed. Open the version you want to export.');
     return true;
   }
+  if (item.pattern) {
+    if (!awareness.permitted(settings) || quietNow() || !patterns.claim(item.pattern)) {
+      respondInPlace('The active application changed.');
+      return true;
+    }
+    void submit('Open ' + item.pattern.to);
+    return true;
+  }
   void submit(item.action === 'pdf' ? 'Export as PDF' : 'Set a timer for 5 minutes');
   return true;
 }
@@ -1282,6 +1367,10 @@ function startJobs() {
     exportArtifact: (...args) => studio.exportArtifact(...args),
   });
   agent.queue.wake();
+  patterns = new awareness.Patterns(library);
+  if (settings.awareness && windows) environment = { quiet: true };
+  void sampleEnvironment();
+  setInterval(sampleEnvironment, 20000).unref();
   setInterval(() => {
     if (
       !view.job ||
@@ -1315,6 +1404,11 @@ async function submit(raw, voice = false, follow = false, editing = false) {
   if (!query) return;
 
   if (voice) send(audio, 'reset');
+  if (!editing && /^delete (?:all )?learned habits[.!]?$/i.test(query) && patterns && settings.projectTools) {
+    patterns.forget();
+    respondInPlace('Learned routines removed from this project.');
+    return;
+  }
   if (editing) offer = null;
   if (!editing && offer) {
     const index = initiative.response(offer, query);
@@ -1556,6 +1650,7 @@ function selectProject(name, create) {
     library?.reset();
     offer = null;
     if (agent) agent.queue.prompt = null;
+    patterns?.reset();
     settings.project = project;
     history = [];
     browser.clearContext();
@@ -1784,6 +1879,18 @@ async function handle(win, name, arg) {
             : 'Hello, I’m Jarvis. What shall we work on today?',
       });
       return;
+    case 'habits': {
+      if (locked || !patterns || !settings.setup) throw Error('Unlock the assistant.');
+      enabled(settings, 'projectTools');
+      if (arg.project !== settings.project) throw Error('Project changed.');
+      if (arg.op === 'clear') patterns.forget();
+      if (arg.op === 'mode') {
+        if (arg.mode === 'auto' && (!awareness.permitted(settings) || settings.access !== 'full'))
+          throw Error('Enable awareness and Full access to automate this routine.');
+        patterns.configure(arg.from, arg.to, arg.mode);
+      }
+      return patterns.list().map((r) => ({ from: r.from, to: r.to, mode: r.mode, count: r.times.length }));
+    }
     case 'workspace': {
       enabled(settings, 'projectTools');
       if (!workspace || !settings.setup || locked) throw new Error('Workspace unavailable.');
@@ -2024,6 +2131,7 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    patterns?.reset();
     offer = null;
     activeSince = Date.now();
     if (agent) agent.queue.prompt = null;

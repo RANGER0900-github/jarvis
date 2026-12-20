@@ -7,6 +7,7 @@ function suggest({
   activeSince,
   settings: p,
   artifact,
+  pattern,
   busy,
   idleSeconds,
   preview = false,
@@ -51,6 +52,18 @@ function suggest({
     );
   }
   if (!preview && (h < 8 || h >= 23)) return;
+  if (!preview && pattern?.mode === 'suggest' && pattern.expires > now) {
+    return {
+      ...offer(
+        'routine',
+        'You often open ' + pattern.to + ' after ' + pattern.from + '. Open it now?',
+        pattern.from + ' ke baad aksar ' + pattern.to + ' kholte hain. Abhi kholun?',
+        hi ? 'Kholo' : 'Open once',
+        'open',
+      ),
+      pattern,
+    };
+  }
   if (
     !preview &&
     artifact &&

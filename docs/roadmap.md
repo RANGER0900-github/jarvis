@@ -7,3 +7,7 @@ Try “set volume”, “research”, “remind me to call Sam” or “find me 
 ## 4.5.1 · Check Windows bindings within command size limits
 
 The clarification and verification preview includes question cards, verified outcomes and parallel workflow improvements. The Windows test now compiles the bindings once. It still runs the complete helper separately.
+
+## 4.6.0 · Learn local app routines by invitation
+
+Enable Activity awareness in Settings to recognize repeated app pairs across Calculator, File Explorer, Paint and Notepad. The project remembers only supported app identifiers and times. Automatic opening requires a specific enabled routine and Full access. Use Personal check-ins for suggestions.

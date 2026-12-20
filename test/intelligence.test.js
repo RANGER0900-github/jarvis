@@ -85,3 +85,27 @@ test('evidence distinguishes partial reports from verified changes and syntax er
   assert.throws(() => evidence.syntax('broken.js', 'const = true'));
   assert.equal(evidence.syntax('ok.js', 'throw Error("never run")'), true);
 });
+test('activity learns allowlisted app transitions only, expires and enforces cooldown', () => {
+  const { Patterns, permitted, quiet } = require('../src/awareness');
+  let rows = [];
+  const patterns = new Patterns({
+    patterns: (x) => (x ? (rows = structuredClone(x)) : structuredClone(rows)),
+  });
+  assert.equal(permitted({ access: 'full' }), false);
+  assert.equal(quiet({ awareness: true }, { quiet: true }), true);
+  let now = Date.now();
+  for (let i = 0; i < 3; i++) {
+    patterns.sample('Paint', now);
+    patterns.sample('Notepad', now + 10000);
+    patterns.sample('private window title', now + 14000);
+    now += 360000;
+  }
+  assert.equal(rows.length, 1);
+  assert.equal(patterns.sample('Paint', now).mode, 'suggest');
+  patterns.configure('Paint', 'Notepad', 'auto');
+  const trigger = patterns.sample('Paint', now + 20000);
+  assert.equal(trigger.mode, 'auto');
+  assert.ok(patterns.claim(trigger, now + 30000));
+  assert.equal(patterns.claim(trigger, now + 30000), false);
+  assert.deepEqual(patterns.list(now + 31 * 86400000), []);
+});

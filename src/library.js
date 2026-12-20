@@ -256,6 +256,11 @@ class Library {
     }
     return file;
   }
+  patterns(next) {
+    const file = this.file('habits');
+    if (next) write(file, next);
+    return read(file, []);
+  }
   notes() {
     return read(this.file('summaries'), {});
   }

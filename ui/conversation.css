@@ -243,3 +243,16 @@
   color: #0c1130;
   font-weight: 600;
 }
+.integration input[type='checkbox'] {
+  width: auto;
+  accent-color: #9d90ff;
+  margin: 8px 6px;
+}
+#habitRows {
+  margin: 14px 0;
+  font-size: 13px;
+}
+#habitRows select,
+#excludedApps {
+  width: 52%;
+}

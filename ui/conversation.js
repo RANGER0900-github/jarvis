@@ -263,13 +263,57 @@
       }
       window.refreshConversation();
     }
-    if (name === 'sync') $('proactive').checked = !!value.prefs.proactive;
+    if (name === 'sync') {
+      $('proactive').checked = !!value.prefs.proactive;
+      $('awareness').checked = !!value.prefs.awareness;
+      if (document.activeElement !== $('excludedApps'))
+        $('excludedApps').value = (value.prefs.excludedApps || []).join(', ');
+      if ($('awarenessOptions').open && value.prefs.project !== data.project) void habits();
+    }
     if (name === 'view') {
       if (value.quick) selected = value.quick.id;
       render();
     }
     if (name === 'jobNotice') msg(value);
   });
+  async function habits(args = {}) {
+    const project = snapshot.prefs.project;
+    const target = $('habitRows');
+    target.replaceChildren();
+    try {
+      const rows = await call('habits', { ...args, project });
+      if (project !== snapshot.prefs.project) return;
+      for (const r of rows) {
+        const label = document.createElement('label');
+        label.className = 'row';
+        label.textContent = r.from + ' → ' + r.to + ' · ' + r.count;
+        if (r.count >= 3) {
+          const select = document.createElement('select');
+          for (const [key, title] of Object.entries({
+            suggest: 'Offer first',
+            mute: 'Never suggest',
+            auto: 'Open automatically',
+          }))
+            select.add(new Option(title, key));
+          select.value = r.mode;
+          select.onchange = () => habits({ op: 'mode', from: r.from, to: r.to, mode: select.value });
+          label.append(select);
+        }
+        target.append(label);
+      }
+      if (!rows.length) target.textContent = 'No learned routines in this project.';
+    } catch (e) {
+      target.textContent = e.message;
+    }
+  }
+  $('awarenessOptions').ontoggle = () => {
+    if ($('awarenessOptions').open) habits();
+  };
+  $('clearHabits').onclick = () => habits({ op: 'clear' });
+  $('awareness').onchange = (e) =>
+    call('prefs', { awareness: e.target.checked }).catch((e) => msg(e.message));
+  $('excludedApps').onchange = (e) =>
+    call('prefs', { excludedApps: e.target.value }).catch((e) => msg(e.message));
   $('proactive').onchange = async (e) => {
     try {
       await call('prefs', { proactive: e.target.checked });
