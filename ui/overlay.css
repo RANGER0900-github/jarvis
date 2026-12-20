@@ -371,3 +371,23 @@ body.compact {
   padding: 9px 16px;
   width: auto;
 }
+#invite button {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#pill:has(#invite:not([hidden])) {
+  border-color: #93deff73;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pill:has(#invite:not([hidden])) #invite {
+    animation: revealOptions 0.22s ease-out;
+  }
+}
+@keyframes revealOptions {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}

@@ -281,7 +281,9 @@ class Workspace {
       }
     }
     write(file, text, expected);
-    return this.read(name);
+    const saved = this.read(name);
+    if (saved.text !== text) throw Error('The saved file changed. Review it before retrying.');
+    return saved;
   }
   routines() {
     const file = path.join(directory(this.root, ['projects', this.active]), 'routines.json');

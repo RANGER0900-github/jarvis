@@ -161,6 +161,7 @@ async function runSteps(item, ctx, run) {
         target && s.scope === 'browser' && !s.action.query ? { ...s, action: { ...s.action, target } } : s;
       const result = await run(step, ctx);
       ctx.signal.throwIfAborted();
+      if (result.failed || result.verified === false) throw Error(result.text);
       if (s.scope === 'browser' && result.verified !== true) throw Error(result.text);
       if (s.scope === 'utility' && !/^Timer set/.test(result.text)) throw Error(result.text);
       if (result.target) target = result.target;

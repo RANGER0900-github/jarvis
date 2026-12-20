@@ -459,6 +459,8 @@ class Utilities {
     const temp = this.file + '.tmp';
     fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600, flush: true });
     fs.renameSync(temp, this.file);
+    if (fs.readFileSync(this.file, 'utf8') !== JSON.stringify(next))
+      throw Error('The saved reminder list changed. Check it before trying again.');
     this.entries = next;
   }
 
@@ -509,7 +511,7 @@ class Utilities {
         return { text: action.text };
     }
     if (this.unreadable)
-      return { text: 'I can’t read utilities.json. Your saved data has been left untouched.' };
+      return { failed: true, text: 'I can’t read utilities.json. Your saved data has been left untouched.' };
     const entries = this.entries.filter((e) => (e.title === 'Alarm' ? 'alarm' : e.kind) === action.target);
     if (action.kind === 'list' || action.kind === 'status') {
       if (!entries.length) return { text: `You have no ${action.target}s.` };
@@ -555,12 +557,23 @@ class Utilities {
       const entry = { id: randomUUID(), kind: action.kind, title, text: action.text, createdAt: now, dueAt };
       this.save([...this.entries, entry]);
       this.schedule();
-      if (!dueAt) return { text: 'Note saved.', detail: entry.text };
+      if (!dueAt)
+        return { verified: true, evidence: 'persisted note', text: 'Note saved.', detail: entry.text };
       if (entry.kind === 'timer')
-        return { text: `Timer set for ${durationText(action.duration)}.`, detail: `Ends ${when(dueAt)}` };
-      return { text: `${title} set for ${when(dueAt)}.`, detail: entry.text };
+        return {
+          verified: true,
+          evidence: 'persisted timer',
+          text: `Timer set for ${durationText(action.duration)}.`,
+          detail: `Ends ${when(dueAt)}`,
+        };
+      return {
+        verified: true,
+        evidence: 'persisted deadline',
+        text: `${title} set for ${when(dueAt)}.`,
+        detail: entry.text,
+      };
     } catch {
-      return { text: 'I couldn’t save that change. Check your local storage and try again.' };
+      return { failed: true, text: 'I couldn’t save that change. Check your local storage and try again.' };
     }
   }
 

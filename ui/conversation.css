@@ -166,3 +166,80 @@
   outline: 2px solid #92dcfb;
   outline-offset: -2px;
 }
+#contextBar:has(.answerForm) {
+  max-height: 200px;
+}
+.answerForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  width: 100%;
+  padding: 4px;
+}
+.answerForm > label {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 125px;
+  color: #bcceed;
+  position: relative;
+}
+.answerForm input:not([type='checkbox']) {
+  background: #161a2b;
+  min-width: 0;
+  width: 100%;
+  padding: 9px;
+  color: white;
+  border: 1px solid #536285;
+  border-radius: 11px;
+  accent-color: #97d9ff;
+  color-scheme: dark;
+}
+.answerForm fieldset {
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 3px;
+  margin: 0;
+  width: 100%;
+}
+.answerForm legend {
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.answerForm fieldset label {
+  position: relative;
+}
+.answerForm input[type='checkbox'] {
+  opacity: 0;
+  position: absolute;
+}
+.answerForm fieldset span {
+  display: block;
+  border: 1px solid #575d80;
+  border-radius: 16px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.answerForm input:checked + span {
+  color: #b3f5ff;
+  background: #1e405e;
+  border-color: #6ccefb;
+}
+.answerForm input:focus-visible + span {
+  outline: 2px solid #85adff;
+}
+.answerForm output {
+  position: absolute;
+  right: 0;
+  top: 0;
+  color: #a1eaff;
+}
+#contextBar .answerForm button {
+  background: linear-gradient(115deg, #847eff, #8ee0ff);
+  color: #0c1130;
+  font-weight: 600;
+}

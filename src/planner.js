@@ -96,6 +96,7 @@ function missing(t) {
 }
 function isMulti(raw) {
   const q = clean(raw);
+  if (require('./questions').identify(q)) return true;
   if (literal.test(q)) return false;
   return (
     !!missing(q) ||
@@ -136,6 +137,15 @@ function build(raw, settings = {}) {
       launch = undefined;
       source = undefined;
       price = undefined;
+    }
+    const spec = require('./questions').identify(t);
+    if (spec) {
+      const n = add(spec.scope === 'studio' ? 'research' : 'command', spec.title, spec);
+      if (spec.scope === 'studio') {
+        source = n;
+        price = undefined;
+      }
+      continue;
     }
     const need = missing(t);
     if (need) {
@@ -305,6 +315,7 @@ function build(raw, settings = {}) {
   }
   validate(steps);
   return {
+    version: 1,
     id: randomUUID(),
     created: Date.now(),
     project: settings.project || 'Default',

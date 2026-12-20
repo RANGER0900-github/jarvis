@@ -134,6 +134,19 @@ function reply(q, raw) {
       // Only a short, immediate answer to the question Jarvis actually asked
       // can be taken as a bare product name. Leave new requests alone.
       if (!fresh) continue;
+      if (s.form) {
+        const fields = require('./questions');
+        const values = fields.spoken(s.data, t);
+        if (!values) continue;
+        try {
+          s.fields = fields.resolve(s.data, values);
+        } catch (e) {
+          q.prompt = prompt;
+          throw e;
+        }
+        q.control({ op: 'resume', id: j.id, step: s.id });
+        return true;
+      }
       if (
         s.need === 'product' &&
         !product &&

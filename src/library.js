@@ -219,6 +219,8 @@ class Library {
     if (Buffer.byteLength(JSON.stringify(a)) > 1800000)
       throw Error('Artifact exceeds the project size limit.');
     write(this.file(a.id), [...versions.slice(-10), a]);
+    if (JSON.stringify(this.data(a.id).at(-1)) !== JSON.stringify(a))
+      throw Error('Saved revision could not be verified.');
     this.active = a;
     this.focus = 'artifact';
     return a;
@@ -245,7 +247,13 @@ class Library {
         '.' +
         ext,
     );
-    fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600, flush: true });
+    try {
+      require('./evidence').checkFile(file, ext, bytes);
+    } catch (e) {
+      fs.rmSync(file, { force: true });
+      throw e;
+    }
     return file;
   }
   notes() {

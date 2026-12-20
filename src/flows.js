@@ -502,7 +502,13 @@ async function run(item, ctx, approve) {
   if (item.op === 'export' && current) {
     ctx.stage('Exporting ' + format.toUpperCase());
     const file = await ctx.exportArtifact(current, format);
-    return { text: format.toUpperCase() + ' saved in your project.', detail: file, private: true };
+    return {
+      verified: true,
+      evidence: 'export reopened and compared',
+      text: format.toUpperCase() + ' saved in your project.',
+      detail: file,
+      private: true,
+    };
   }
   if (item.op === 'choice') {
     a = {

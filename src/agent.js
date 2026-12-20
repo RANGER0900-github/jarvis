@@ -10,6 +10,7 @@ const { Scheduler, Journal, wait, modes } = require('./jobs');
 const { hasSecret } = require('./tasks');
 const { catalog } = require('./models');
 const path = require('node:path');
+const questions = require('./questions');
 const { question, answer, choicesFor } = require('./dialogue');
 
 class Windows {
@@ -102,7 +103,11 @@ class Windows {
       page.isClosed() ? closed++ : kept++;
     }
     if (!session.browser.context.pages().length) await session.engine.close().catch(() => {});
-    return { text: closed + ' job tabs closed. ' + kept + ' changed or editable tabs preserved.' };
+    return {
+      verified: true,
+      evidence: 'tab state inspected',
+      text: closed + ' job tabs closed. ' + kept + ' changed or editable tabs preserved.',
+    };
   }
 }
 
@@ -218,6 +223,21 @@ class Agent {
       if (j.status !== 'waiting' || s?.status !== 'waiting' || !s.need || s.questionId !== arg.questionId)
         throw Error('This question has changed.');
       q.prompt = { id: j.id, step: s.id, questionId: s.questionId, until: Date.now() + 90000 };
+    } else if (arg.op === 'fields') {
+      const j = q.get(arg.id),
+        s = j.steps[arg.step];
+      if (
+        !s?.form ||
+        s.questionId !== arg.questionId ||
+        j.status !== 'waiting' ||
+        s.status !== 'waiting' ||
+        s.committed ||
+        q.running(j)
+      )
+        throw Error('This question has changed.');
+      s.fields = questions.resolve(s.data, arg.values);
+      q.prompt = null;
+      q.control({ op: 'resume', id: j.id, step: s.id });
     } else if (arg.op === 'answer') {
       const j = q.get(arg.id),
         s = j.steps[arg.step];
@@ -305,6 +325,10 @@ class Agent {
     const library = new Library(this.workspace);
     let artifact = prior.findLast((x) => x.output?.artifactId)?.output;
     let command = d.text;
+    const form = questions.form(d, j.language);
+    if (form && !s.fields) throw Object.assign(question(d.need, form.prompt), { form });
+    const filled = form && questions.item(d, s.fields);
+    if (filled?.op === 'research') command = filled.query;
     if (d.need === 'duration') {
       if (!s.value)
         throw question(
@@ -387,8 +411,9 @@ class Agent {
     }
     if (s.tool === 'clarify') throw wait(d.reason);
     if (s.tool === 'launch') {
-      await this.windows.launch(j, d.channel, signal);
-      return { text: s.title + ' · ready.' };
+      const opened = await this.windows.launch(j, d.channel, signal);
+      if (opened?.page?.isClosed()) throw wait('The new browser tab closed.');
+      return { verified: !!opened?.page || undefined, text: s.title + ' · ready.' };
     }
     if (s.tool === 'cleanup') return this.windows.close(j);
     if (s.tool === 'download') {
@@ -404,7 +429,12 @@ class Agent {
       if (!(await confirm('Save a ' + ext.toUpperCase() + ' in project exports?', file.url)))
         throw wait('Download declined.');
       commit();
-      return { text: 'Downloaded to project exports.', detail: library.export('download', ext, file.bytes) };
+      return {
+        verified: true,
+        evidence: 'download reopened and compared',
+        text: 'Downloaded to project exports.',
+        detail: library.export('download', ext, file.bytes),
+      };
     }
     if (s.tool === 'recipient') {
       const candidates = this.contacts().filter((u) =>
@@ -423,7 +453,7 @@ class Agent {
       if (opts && s.variant) opts.variant = s.variant;
       if (opts && !p.browser && !(p.tavilyEnabled && p.cloud) && !opts.query.includes('https://'))
         throw wait('Enable browser search or configure Tavily, then resume.');
-      const query = opts?.query || d.query;
+      const query = opts?.query || filled?.query || d.query;
       if (session && p.browser) ctx.directLinks = await this.windows.search(j, query, signal);
       if (opts) {
         let result;
@@ -547,9 +577,10 @@ class Agent {
       });
     }
     let item =
-      s.tool === 'research'
+      filled ||
+      (s.tool === 'research'
         ? { scope: 'studio', op: 'research', title: s.title, query: d.query, format: d.format }
-        : contextual(plan(command, p.provider, j.language), command, { library, browser });
+        : contextual(plan(command, p.provider, j.language), command, { library, browser }));
     if (s.tool === 'research' && d.deep) ctx.settings = { ...p, researchMode: 'deep' };
     if (s.tool === 'ask' && item.scope !== 'model') throw wait('Review this request as a separate task.');
     if (

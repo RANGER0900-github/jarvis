@@ -36,6 +36,51 @@
     if (s.need === 'product') return '<small>Type or say the product name and model.</small>';
     const labels = s.options || [];
     const attrs = 'data-step="' + s.id + '" data-question="' + safe(s.questionId || '') + '"';
+    if (s.form) {
+      const fields = s.form.fields
+        .map((f) => {
+          if (f.type === 'multi')
+            return (
+              '<fieldset><legend>' +
+              safe(f.label) +
+              '</legend>' +
+              f.options
+                .map(
+                  (o) =>
+                    '<label><input type="checkbox" name="' +
+                    f.key +
+                    '" value="' +
+                    safe(o) +
+                    '"><span>' +
+                    safe(o) +
+                    '</span></label>',
+                )
+                .join('') +
+              '</fieldset>'
+            );
+          return (
+            '<label>' +
+            safe(f.label) +
+            '<input required maxlength="180" name="' +
+            f.key +
+            '" type="' +
+            f.type +
+            '" ' +
+            (f.type === 'range' ? 'min="0" max="100" value="' + f.value + '"' : '') +
+            '>' +
+            (f.type === 'range' ? '<output>' + f.value + '%</output>' : '') +
+            '</label>'
+          );
+        })
+        .join('');
+      return (
+        '<form class="answerForm" ' +
+        attrs +
+        '>' +
+        fields +
+        '<button class="primary">Continue</button></form>'
+      );
+    }
     if (labels.length > 4 || ['contact', 'source', 'variant', 'offer'].includes(s.need)) {
       const hint =
         {
@@ -63,7 +108,11 @@
   let rendered;
   function render() {
     const pending = data.jobs.filter((j) => !ended(j) && !j.saved);
-    const j = pending.find((x) => x.id === selected) || pending.find(live) || pending[0];
+    const j =
+      pending.find((x) => x.id === selected) ||
+      pending.find((x) => x.id === view.quick?.id) ||
+      pending.find(live) ||
+      pending[0];
     const last = data.jobs.find((x) => x.status === 'completed' && x.query === view.query);
     const artifact = last?.steps.findLast((s) => s.output?.artifactId);
     let html = '';
@@ -215,7 +264,10 @@
       window.refreshConversation();
     }
     if (name === 'sync') $('proactive').checked = !!value.prefs.proactive;
-    if (name === 'view') render();
+    if (name === 'view') {
+      if (value.quick) selected = value.quick.id;
+      render();
+    }
     if (name === 'jobNotice') msg(value);
   });
   $('proactive').onchange = async (e) => {
@@ -301,6 +353,18 @@
     if (op === 'delete' && !confirm('Forget this local request? Files and artifacts are kept.')) return;
     await act(op, { id, step: Number.isInteger(step) ? step : undefined });
   }
+  bar.oninput = (e) => {
+    if (e.target.type === 'range') e.target.nextElementSibling.textContent = e.target.value + '%';
+  };
+  bar.onsubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target,
+      step = Number(form.dataset.step),
+      id = bar.dataset.id;
+    const values = Object.fromEntries(new FormData(form));
+    if (form.querySelector('fieldset')) values.uses = new FormData(form).getAll('uses');
+    await act('fields', { id, step, questionId: form.dataset.question, values });
+  };
   bar.onclick = onAction;
   $('archive').onclick = onAction;
   // A delayed details toggle can overwrite the user's first selection.

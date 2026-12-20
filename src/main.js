@@ -542,7 +542,7 @@ function render(next) {
   send(studio?.win, 'view', panelView());
   if (view.phase !== 'idle')
     showOverlay(
-      view.invitation
+      view.invitation || view.quick
         ? 224
         : view.large
           ? 790
@@ -731,7 +731,7 @@ function finish(error = false) {
   followPending = false;
   ticker = setTimeout(
     idle,
-    view.invitation
+    view.invitation || view.quick
       ? 20000
       : settings.speaks && !error
         ? 2400
@@ -800,6 +800,7 @@ function present({
   tone,
   silent = false,
   invitation,
+  quick,
 }) {
   if (!invitation) offer = null;
   if (settings.language === 'hinglish') {
@@ -819,7 +820,7 @@ function present({
     : lines;
   const script = sentences.join(' ');
   text = text.replace(/<(?:laugh|sigh|short pause)>/gi, ' ');
-  const entry = { title, query, text, detail, failed, time: Date.now(), invitation };
+  const entry = { title, query, text, detail, failed, time: Date.now(), invitation, quick };
   if (!preview && !invitation) history.unshift(entry);
   history.length = Math.min(history.length, 50);
   sync();
@@ -893,7 +894,9 @@ function jobDone(j) {
   if (exiting || locked || settings.project !== j.project) return;
   const failed = j.status !== 'completed';
   const completed = j.steps.filter((s) => s.status === 'completed');
-  const problem = j.steps.find((s) => s.error && s.status !== 'completed');
+  const problem =
+    j.steps.find((s) => s.need && s.status === 'waiting') ||
+    j.steps.find((s) => s.error && s.status !== 'completed');
   const comparison = completed.find((s) => s.tool === 'shop')?.output;
   const text = failed
     ? problem?.error || 'Tell me how you’d like to continue.'
@@ -914,7 +917,9 @@ function jobDone(j) {
         ? 'I need your help'
         : j.steps.length === 1
           ? j.steps[0].title
-          : 'Task complete',
+          : j.outcome === 'partial'
+            ? 'Results available'
+            : 'Task complete',
     query: j.query,
     text,
     failed: failed && !clarification,
@@ -924,6 +929,7 @@ function jobDone(j) {
           s.title +
           ' · ' +
           (s.output?.text || s.error || s.status) +
+          (s.evidence ? ' · ' + s.evidence : '') +
           (s.output?.detail ? '\n' + s.output.detail : ''),
       )
       .join('\n')
@@ -945,6 +951,14 @@ function jobDone(j) {
         step: problem.id,
         questionId: problem.questionId,
         until: Date.now() + 90000,
+      };
+      const labels = require('./dialogue')
+        .choicesFor(j, problem)
+        .map((c) => c.label);
+      entry.quick = {
+        ...agent.queue.prompt,
+        need: problem.need,
+        labels: labels.length <= 4 && labels.every((l) => l.length < 20) ? labels : [],
       };
       followPending = !!j.voice && settings.conversation;
     }
@@ -1445,6 +1459,15 @@ async function submit(raw, voice = false, follow = false, editing = false) {
       },
     });
     if (signal.aborted) return;
+    if (
+      result.verified === false ||
+      (item.scope === 'browser' && !item.question && result.verified !== true)
+    ) {
+      result.failed = true;
+      result.text =
+        'I could not verify the result. ' +
+        (result.verified === false ? 'Check the target before retrying.' : result.text);
+    }
     endProgress();
     if (library) {
       if (item.scope === 'reset') studio.close();
@@ -1627,7 +1650,21 @@ async function handle(win, name, arg) {
     return;
   }
   if (name === 'invitation') return takeOffer(arg?.id, arg?.index);
-  if (name === 'dashboard') return openPanel();
+  if (name === 'quickAnswer' && agent && !locked && settings.setup) {
+    const q = view.quick;
+    if (
+      !q ||
+      arg?.questionId !== q.questionId ||
+      Date.now() > q.until ||
+      !Number.isInteger(arg.index) ||
+      !q.labels[arg.index]
+    )
+      return false;
+    await agent.control({ ...q, op: 'answer', index: arg.index, label: q.labels[arg.index], compact: true });
+    if (view.quick === q) cancel();
+    return true;
+  }
+  if (name === 'dashboard') return openPanel('home');
   if (name === 'dismissPanel' && view.phase === 'idle' && settings.setup && !locked)
     return updatePrefs({ miniPanel: false });
   if (name === 'cancel' && view.job && agent) {

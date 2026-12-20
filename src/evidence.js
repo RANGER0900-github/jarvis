@@ -1,0 +1,43 @@
+'use strict';
+const fs = require('node:fs');
+function checkFile(file, ext, original) {
+  const bytes = fs.readFileSync(file);
+  const expected = Buffer.isBuffer(original) ? original : Buffer.from(original);
+  if (!bytes.length || !bytes.equals(expected)) throw Error('The saved file differs from the original.');
+  if (
+    ext === 'pdf' &&
+    (bytes.subarray(0, 5).toString() !== '%PDF-' || !bytes.subarray(-2048).includes('%%EOF'))
+  )
+    throw Error('Incomplete PDF. Check the export.');
+  if (ext === 'html' && !/<(?:html|!doctype|head|body|meta)\b/i.test(bytes.toString()))
+    throw Error('Incomplete HTML export.');
+  return bytes.length;
+}
+function syntax(name, text) {
+  if (/\.json$/i.test(name)) JSON.parse(text);
+  else if (/\.(?:c?js)$/i.test(name) && !/^\s*(?:import |export )/m.test(text))
+    new (require('node:vm').Script)(text);
+  else return false;
+  return true;
+}
+function outcome(j) {
+  const steps = j.steps;
+  if (steps.some((s) => s.status === 'uncertain')) return 'uncertain';
+  if (steps.every((s) => s.status === 'completed'))
+    return steps.every((s) => s.evidence) ? 'verified' : 'partial';
+  return steps.some((s) => s.status === 'completed')
+    ? 'partial'
+    : j.status === 'waiting'
+      ? 'waiting'
+      : 'failed';
+}
+function proof(s, result) {
+  if (result.receipt) return 'delivery receipt';
+  if (result.verified === true) return result.evidence || 'target state checked';
+  if (result.artifactId && result.version) return 'saved revision ' + result.version;
+  if (result.url && s.tool === 'verify') return 'verified URL';
+  if (s.tool === 'recipient' && result.person) return 'saved contact ID';
+  if (s.tool === 'shop' && result.rows?.length) return 'checked listings';
+  return null;
+}
+module.exports = { checkFile, syntax, outcome, proof };

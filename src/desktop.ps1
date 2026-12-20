@@ -47,7 +47,19 @@ function Open-App([string]$app) {
     } else {
         Stop-Request 'That app is not on the launch list.'
     }
-    return @{text = 'Opening ' + $req.title.Substring(5) + '.'}
+    $owners = @{notepad='notepad';calc='CalculatorApp|Calculator|calc';paint='mspaint';taskmgr='Taskmgr';magnify='Magnify';snip='SnippingTool|ScreenClippingHost';explorer='explorer'}
+    if ($owners.ContainsKey($app)) {
+        Initialize-Desktop
+        for ($i=0; $i -lt 20; $i++){
+            Start-Sleep -Milliseconds 150
+            $ownerId=0
+            $null=[Desk]::GetWindowThreadProcessId([Desk]::GetForegroundWindow(),[ref]$ownerId)
+            if ((Get-Process -Id $ownerId -ErrorAction SilentlyContinue).ProcessName -match ('^('+$owners[$app]+')$')) {
+                return @{text=$req.title.Substring(5)+' is active.';verified=$true;evidence='foreground process'}
+            }
+        }
+    }
+    return @{text='Launch requested. Check the window.';uncertain=$true}
 }
 
 function Initialize-Desktop {
@@ -59,6 +71,9 @@ using System.Runtime.InteropServices;
 public static class Desk {
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
+    [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr w);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out int process);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int command);
@@ -187,18 +202,21 @@ public static class Sound {
         float value;
         endpoint.GetMasterVolumeLevelScalar(out value);
         if (mode == "mute" || mode == "unmute") endpoint.SetMute(mode == "mute",ref context);
+        float expected = value;
         if (mode == "set" || mode == "up" || mode == "down") {
             float next = mode == "set" ? amount / 100f : value + (mode == "up" ? 0.10f : -0.10f);
-            endpoint.SetMasterVolumeLevelScalar(Math.Max(0f,Math.Min(1f,next)),ref context);
+            expected=Math.Max(0f,Math.Min(1f,next));
+            endpoint.SetMasterVolumeLevelScalar(expected,ref context);
             endpoint.GetMasterVolumeLevelScalar(out value);
         }
         bool muted;
         endpoint.GetMute(out muted);
+        if (Math.Abs(value-expected)>0.02 || (mode=="mute" && !muted) || (mode=="unmute" && muted)) throw new Exception();
         return "Volume is " + Math.Round(value*100) + " percent" + (muted ? ", muted." : ".");
     }
 }
 '@
-    return @{ text = [Sound]::Apply($req.mode, [int]$req.value) }
+    return @{verified=$true;evidence="audio endpoint readback"; text = [Sound]::Apply($req.mode, [int]$req.value) }
 }
 
 function Get-WinResult($operation, [type]$resultType) {
@@ -227,11 +245,18 @@ function Send-Media {
         if (-not (Get-WinResult ($session.$method()) ([bool]))) {
             Stop-Request 'The current player declined that command.'
         }
-        return @{text = 'Media command accepted.'}
+        if ($mode -in 'play','pause') {
+            Start-Sleep -Milliseconds 300
+            $state=$session.GetPlaybackInfo().PlaybackStatus.ToString()
+            if (($mode -eq 'play' -and $state -eq 'Playing') -or ($mode -eq 'pause' -and $state -eq 'Paused')){
+                return @{verified=$true;evidence='media session state';text='Media '+$state+'.'}
+            }
+        }
+        return @{text='Media command accepted. Check playback.';uncertain=$true}
     }
     Initialize-Desktop
     if (-not [Desk]::Media($codes[$mode])) { Stop-Request 'I could not contact a media player.' }
-    return @{text = 'Sent the media request to Windows.'}
+    return @{text = 'Sent the media request to Windows.';uncertain=$true}
 }
 
 function Get-Position {
@@ -372,7 +397,8 @@ function Read-Display([IntPtr]$window) {
                     if (-not $folder) { Stop-Request 'Your Pictures folder is unavailable.' }
                     $file = Join-Path $folder ('Jarvis ' + (Get-Date -Format 'yyyy-MM-dd HH-mm-ss-fff') + '.png')
                     $bitmap.Save($file, [Drawing.Imaging.ImageFormat]::Png)
-                    return @{text='Screenshot saved to Pictures.'; detail=$file}
+                    if ((Get-Item -LiteralPath $file).Length -lt 8){Stop-Request 'Empty screenshot.'}
+                    return @{verified=$true;evidence='saved image';text='Screenshot saved to Pictures.'; detail=$file}
                 }
                 $content = Get-OcrText $bitmap
                 if ($content) { return @{ text='Screen text'; detail=$content.Substring(0,[Math]::Min(16000,$content.Length)) } }
@@ -396,6 +422,23 @@ function Invoke-Request {
     Initialize-Desktop
     $window = [Desk]::GetForegroundWindow()
     if ($window -eq [IntPtr]::Zero) { Stop-Request 'Select a window first.' }
+    if ($req.op -eq 'context') {
+        $state=0
+        $ownerId=0
+        $null=[Desk]::GetWindowThreadProcessId($window,[ref]$ownerId)
+        $name=(Get-Process -Id $ownerId).ProcessName.ToLowerInvariant()
+        $quiet=([Desk]::SHQueryUserNotificationState([ref]$state) -ne 0 -or $state -in 1,2,3,4,6)
+        if ($name -in 'teams','ms-teams','zoom','webex','discord','obs64','vlc','mpv','powerpnt') {$quiet=$true}
+        if ($name -in $req.excluded) {$quiet=$true}
+        $apps=@{notepad='Notepad';mspaint='Paint';calculatorapp='Calculator';calculator='Calculator';calc='Calculator';explorer='File Explorer'}
+        $eligible=''
+        if (!$quiet -and $apps.ContainsKey($name) -and $req.learn) {
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+            $el=[Windows.Automation.AutomationElement]::FocusedElement
+            if ($el -and !$el.Current.IsPassword -and $el.Current.ProcessId -eq $ownerId){$eligible=$apps[$name]}
+        }
+        return @{quiet=$quiet;app=$eligible}
+    }
     if ($req.op -in 'type','click','screenshot') {
         $target = Get-Target $window
         if ($req.inspect) { return $target }
@@ -408,23 +451,36 @@ function Invoke-Request {
     }
     switch ($req.op) {
         'type' {
-            if ([Desk]::TypeText($window,$req.value)) { return @{text='Text sent to the selected field.'} }
+            if ([Desk]::TypeText($window,$req.value)) {
+                Start-Sleep -Milliseconds 140
+                $el=[Windows.Automation.AutomationElement]::FocusedElement
+                if ($el -and !$el.Current.IsPassword -and $el.Current.ProcessId -eq $target.owner -and [Desk]::GetForegroundWindow() -eq $window) {
+                    $pattern=$null
+                    if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $pattern.Current.Value.Contains($req.value)) {return @{text='Text present in the selected field.';verified=$true;evidence='field readback'}}
+                }
+                return @{text='Text sent. Check the field.';uncertain=$true}
+            }
         }
         'click' {
-            if ([Desk]::MouseAction($window,$target.x,$target.y,0)) { return @{text='Clicked.'} }
+            if ([Desk]::MouseAction($window,$target.x,$target.y,0)) { return @{text='Click sent. Check the result.';uncertain=$true} }
         }
         'scroll' {
             $point = Get-Position
             $delta = if ($req.direction -eq 'up') {360} else {-360}
-            if ([Desk]::MouseAction($window,$point.X,$point.Y,$delta)) { return @{text='Scrolled ' + $req.direction + '.'} }
+            if ([Desk]::MouseAction($window,$point.X,$point.Y,$delta)) { return @{text='Scroll sent. Check the page.';uncertain=$true} }
             Stop-Request 'Place your pointer inside the active window first.'
         }
         'window' {
             $modes = @{minimize=6;maximize=3;restore=9}
-            if ([Desk]::ShowWindowAsync($window,$modes[$req.mode])) { return @{text='Sent the window command.'} }
+            if ([Desk]::ShowWindowAsync($window,$modes[$req.mode])) {
+                Start-Sleep -Milliseconds 350
+                $mode=if ([Desk]::IsIconic($window)) {'minimize'} elseif ([Desk]::IsZoomed($window)) {'maximize'} else {'restore'}
+                if ($mode -eq $req.mode){return @{text='Window updated.';verified=$true;evidence='window state'}}
+                return @{text='Check the window.';uncertain=$true}
+            }
         }
-        'switch' { if ([Desk]::Switch($window,$false)) { return @{text='Switched windows.'} } }
-        'showDesktop' { if ([Desk]::Switch($window,$true)) { return @{text='Toggled the desktop.'} } }
+        'switch' { if ([Desk]::Switch($window,$false)) { Start-Sleep -Milliseconds 300;return @{text='Window switch requested.';verified=([Desk]::GetForegroundWindow() -ne $window)} } }
+        'showDesktop' { if ([Desk]::Switch($window,$true)) { return @{text='Desktop toggle sent.';uncertain=$true} } }
         'read' { return Read-Display $window }
         'screenshot' { return Read-Display $window }
     }

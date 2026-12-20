@@ -60,7 +60,12 @@ function render(view) {
   if (view.image) $('shot').src = view.image;
   else $('shot').removeAttribute('src');
   const invite = $('invite'),
-    item = view.invitation;
+    item =
+      view.invitation ||
+      (view.quick && {
+        id: view.quick.questionId,
+        labels: view.quick.labels.length ? view.quick.labels : ['Answer in Assistant'],
+      });
   invite.hidden = !item;
   if (invite.dataset.offer !== (item?.id || '')) {
     invite.dataset.offer = item?.id || '';
@@ -69,7 +74,13 @@ function render(view) {
         const b = document.createElement('button');
         b.textContent = text;
         b.className = index ? 'secondary' : 'primary';
-        b.onclick = () => call('invitation', { id: item.id, index });
+        b.onclick = () =>
+          (view.quick
+            ? view.quick.labels.length
+              ? call('quickAnswer', { questionId: item.id, index })
+              : call('dashboard')
+            : call('invitation', { id: item.id, index })
+          ).catch(() => call('dashboard'));
         return b;
       }),
     );

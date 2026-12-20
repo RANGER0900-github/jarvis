@@ -241,7 +241,15 @@ class Scheduler {
       j.steps[first].status = 'waiting';
       j.steps[first].error = 'Resume to extend the step budget.';
     }
-    j.status = first < 0 ? 'completed' : j.steps.some((s) => s.status === 'failed') ? 'failed' : 'waiting';
+    j.status =
+      first < 0
+        ? 'completed'
+        : j.steps.some((s) => s.need && s.status === 'waiting')
+          ? 'waiting'
+          : j.steps.some((s) => s.status === 'failed')
+            ? 'failed'
+            : 'waiting';
+    j.outcome = require('./evidence').outcome(j);
     this.save(j);
     this.done(j);
   }
@@ -252,11 +260,15 @@ class Scheduler {
       held = locks(s);
     this.active.set(key, { controller, j, s });
     for (const k of held) this.resources.add(k);
+    s.started = this.now();
     s.status = 'running';
     j.status = 'running';
     delete s.error;
+    delete s.evidence;
     delete s.need;
     delete s.choices;
+    delete s.form;
+    delete s.questionId;
     delete s.stage;
     this.save(j);
     const check = () => {
@@ -316,6 +328,10 @@ class Scheduler {
               this.save(j);
             },
           });
+          if (result && hasSecret(JSON.stringify(result))) throw Error('A sensitive result was withheld.');
+          if (result?.failed || result?.verified === false)
+            throw Error(result.text || 'The result was not verified.');
+          if (result) s.evidence = require('./evidence').proof(s, result);
           if (result?.receipt) {
             s.receipt = result.receipt;
             s.status = 'completed';
@@ -325,7 +341,7 @@ class Scheduler {
           check();
           if (!result?.text || result.failed || result.verified === false)
             throw Error(result?.text || 'No verified result.');
-          if (hasSecret(JSON.stringify(result))) throw Error('A sensitive result was withheld.');
+          if (s.committed && s.tool === 'send') throw Error('No receipt. Check delivery first.');
           s.output = result;
           s.status = 'completed';
           break;
@@ -340,7 +356,7 @@ class Scheduler {
             throw e;
           s.stage = 'Retrying · ' + (n + 1) + ' of 3';
           this.notify();
-          await delay(n * 500, undefined, { signal });
+          await delay(500 * 2 ** (n - 1), undefined, { signal });
         }
       }
     } catch (e) {
@@ -348,6 +364,7 @@ class Scheduler {
       if (e.need && !signal.aborted && !s.committed) {
         s.questionId = randomUUID();
         s.need = e.need;
+        s.form = e.form;
         s.choices = e.choices || [];
       }
       s.status = s.committed ? 'uncertain' : signal.aborted ? 'queued' : e.waiting ? 'waiting' : 'failed';
