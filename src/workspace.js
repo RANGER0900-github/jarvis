@@ -193,6 +193,9 @@ class Workspace {
       if (next.length >= 100) throw new Error('This memory list is full. Remove an item first.');
       next.unshift({
         id: id || randomUUID(),
+        source: 'user',
+        confidence: 1,
+        category: text.startsWith('Goal · ') ? 'goal' : scope,
         text,
         at: Date.now(),
         localOnly: localOnly ?? current?.localOnly ?? false,

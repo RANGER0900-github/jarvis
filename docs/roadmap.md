@@ -15,3 +15,7 @@ Enable Activity awareness in Settings to recognize repeated app pairs across Cal
 ## 4.7.0 · Focus, personality and voice interruption
 
 Choose a style, quiet hours, captions and check-in categories in Settings. Try “focus mode for two hours” or “stop calling me Sir”. With Interrupt by voice on, say Jarvis and your correction together. Replies that contain the wake word use the local stop detector to reduce echoes.
+
+## 4.8.0 · Project recaps and local goals
+
+Try “add goal finish mobile layout”, “show my goals”, “complete goal mobile layout” or “continue last project”. Inspect local goals in Workspace. “Forget this conversation” clears local chat summaries and disconnects active chats. Remote records and execution receipts are retained. Existing profiles get a backup before migration.

@@ -57,6 +57,7 @@ const root = app.getAppPath();
 const dataDir = app.getPath('userData');
 const filename = path.join(dataDir, 'preferences.json');
 const defaults = {
+  profileVersion: 5,
   language: 'english',
   cloudVoice: false,
   speaker: 'Charon',
@@ -288,7 +289,11 @@ function readSettings() {
       Array.isArray(parsed.profiles)
     )
       throw Error('Invalid settings');
-    Object.assign(settings, parsed);
+    if (!parsed.profileVersion) {
+      const backup = filename + '.before-5';
+      if (!fs.existsSync(backup)) fs.copyFileSync(filename, backup, fs.constants.COPYFILE_EXCL);
+    }
+    Object.assign(settings, parsed, { profileVersion: 5 });
     delete settings.edition;
   } catch (e) {
     if (e.code !== 'ENOENT') {
@@ -662,6 +667,7 @@ function scheduleProgress(task, item) {
   progressTimer = setTimeout(tick, 15000);
 }
 function cancel() {
+  projectChoice = null;
   offer = null;
   endProgress();
   followPending = false;
@@ -831,8 +837,12 @@ function present({
   silent = false,
   invitation,
   quick,
+  projects,
 }) {
   if (!invitation) offer = null;
+  projectChoice = projects
+    ? { id: randomUUID(), labels: projects, project: settings.project, until: Date.now() + 90000 }
+    : null;
   if (!preview && (quietNow() || settings.captionsOnly)) silent = true;
   if (!tone && !preview) tone = require('./personality').tone(settings, failed, invitation);
   if (invitation && (settings.noSir || settings.personality === 'professional'))
@@ -854,7 +864,7 @@ function present({
     : lines;
   const script = sentences.join(' ');
   text = text.replace(/<(?:laugh|sigh|short pause)>/gi, ' ');
-  const entry = { title, query, text, detail, failed, time: Date.now(), invitation, quick };
+  const entry = { title, query, text, detail, failed, time: Date.now(), invitation, quick, projectChoice };
   if (!preview && !invitation) history.unshift(entry);
   history.length = Math.min(history.length, 50);
   sync();
@@ -1183,6 +1193,7 @@ function jobControl(text) {
   return true;
 }
 const initiative = require('./initiative');
+let projectChoice;
 let activeSince = Date.now(),
   offer;
 const awareness = require('./awareness');
@@ -1421,12 +1432,40 @@ function startJobs() {
   }, 10000).unref();
 }
 
-async function submit(raw, voice = false, follow = false, editing = false) {
+function chooseProject(id, label) {
+  if (
+    !projectChoice ||
+    projectChoice.id !== id ||
+    projectChoice.until <= Date.now() ||
+    projectChoice.project !== settings.project ||
+    locked ||
+    current ||
+    agent?.queue.busy ||
+    !projectChoice.labels.includes(label)
+  )
+    return false;
+  projectChoice = null;
+  void submit('', false, false, false, { op: 'resume', name: label });
+  return true;
+}
+async function submit(raw, voice = false, follow = false, editing = false, chosen) {
   if (exiting || locked || !settings.setup) return;
-  const query = (settings.language === 'hinglish' ? roman(raw) : String(raw)).trim().slice(0, 12000);
+  const query = chosen
+    ? 'Continue project'
+    : (settings.language === 'hinglish' ? roman(raw) : String(raw)).trim().slice(0, 12000);
   if (!query) return;
 
   if (voice) send(audio, 'reset');
+  if (!editing && projectChoice) {
+    const match = projectChoice.labels.find((x) => x.toLowerCase() === query.toLowerCase());
+    if (match && chooseProject(projectChoice.id, match)) return;
+    projectChoice = null;
+  }
+  const intent = !editing && (chosen || require('./continuity').intent(query));
+  if (intent && (current || agent?.queue.busy)) {
+    respondInPlace('Finish active work before changing project context.');
+    return;
+  }
   if (!editing) {
     try {
       const change = require('./personality').command(query);
@@ -1464,7 +1503,7 @@ async function submit(raw, voice = false, follow = false, editing = false) {
     respondInPlace(proactive ? 'Check-ins are on.' : 'Check-ins are off.');
     return;
   }
-  if (agent && !require('./tasks').hasSecret(query)) {
+  if (!intent && agent && !require('./tasks').hasSecret(query)) {
     try {
       if (!editing && jobControl(query)) {
         if (view.phase === 'listening') idle();
@@ -1515,7 +1554,9 @@ async function submit(raw, voice = false, follow = false, editing = false) {
   if (!agent) send(audio, 'suspend', { interrupt: settings.interrupt && voice });
   let title = 'Jarvis';
   try {
-    let item = contextual(plan(query, settings.provider, settings.language), query, { library, browser });
+    let item = intent
+      ? { scope: 'continuity', title: 'Project memory' }
+      : contextual(plan(query, settings.provider, settings.language), query, { library, browser });
     if (editing && item.scope === 'model' && library?.active)
       item = { scope: 'studio', op: 'edit', title: 'Revising your artifact', query };
     task.scope = item.scope;
@@ -1549,52 +1590,67 @@ async function submit(raw, voice = false, follow = false, editing = false) {
       if (!(await confirmAction('Continue with this follow-up?', query))) throw Error('Cancelled.');
       signal.throwIfAborted();
     }
-    const result = await execute(item, {
-      library,
-      stage,
-      panel,
-      tavily: settings.tavilyKey ? () => vault.open(settings.tavilyKey) : null,
-      show: (a) => studio.show(a, signal),
-      exportArtifact: (a, fmt) => studio.exportArtifact(a, fmt, signal),
-      decode: (...args) => studio.decode(...args),
-      progress(progress) {
-        if (!signal.aborted) render({ phase: 'working', query, title: progress.label, progress });
-      },
-      signal,
-      settings,
-      desktop,
-      browser,
-      models,
-      utility,
-      last: history[0],
-      workspace,
-      selectProject,
-      route(name) {
-        if (!signal.aborted) {
-          clearTimeout(ticker);
-          ticker = setTimeout(() => {
-            if (current === task && view.phase === 'working')
-              render({ ...view, title: name + ' · Still waiting' });
-          }, 7000);
-          title = name;
-          render({ phase: 'working', query, title });
-        }
-      },
-      capture,
-      mute: () => updatePrefs({ mic: false }),
-      open: openPanel,
-      confirm: confirmAction,
-      async uncover() {
-        shouldOverlay = true;
-        hide();
-        if (
-          (main.isFocused() && !['volume', 'media', 'launch'].includes(item.action?.op)) ||
-          item.scope === 'vision'
-        )
-          main.hide();
-        await delay(180);
-      },
-    });
+    const result = intent
+      ? await require('./continuity').run(intent, {
+          workspace,
+          library,
+          models,
+          settings,
+          signal,
+          confirm: confirmAction,
+          queue: agent?.queue,
+          selectProject,
+          open: openPanel,
+          clearHistory: () => {
+            history = [];
+          },
+        })
+      : await execute(item, {
+          library,
+          stage,
+          panel,
+          tavily: settings.tavilyKey ? () => vault.open(settings.tavilyKey) : null,
+          show: (a) => studio.show(a, signal),
+          exportArtifact: (a, fmt) => studio.exportArtifact(a, fmt, signal),
+          decode: (...args) => studio.decode(...args),
+          progress(progress) {
+            if (!signal.aborted) render({ phase: 'working', query, title: progress.label, progress });
+          },
+          signal,
+          settings,
+          desktop,
+          browser,
+          models,
+          utility,
+          last: history[0],
+          workspace,
+          selectProject,
+          route(name) {
+            if (!signal.aborted) {
+              clearTimeout(ticker);
+              ticker = setTimeout(() => {
+                if (current === task && view.phase === 'working')
+                  render({ ...view, title: name + ' · Still waiting' });
+              }, 7000);
+              title = name;
+              render({ phase: 'working', query, title });
+            }
+          },
+          capture,
+          mute: () => updatePrefs({ mic: false }),
+          open: openPanel,
+          confirm: confirmAction,
+          async uncover() {
+            shouldOverlay = true;
+            hide();
+            if (
+              (main.isFocused() && !['volume', 'media', 'launch'].includes(item.action?.op)) ||
+              item.scope === 'vision'
+            )
+              main.hide();
+            await delay(180);
+          },
+        });
     if (signal.aborted) return;
     if (
       result.verified === false ||
@@ -1648,6 +1704,7 @@ async function submit(raw, voice = false, follow = false, editing = false) {
       title,
       query,
       text: result.text,
+      projects: result.projects,
       detail: result.detail,
       allowCloud,
       failed: !!result.failed,
@@ -1694,6 +1751,7 @@ function selectProject(name, create) {
     offer = null;
     if (agent) agent.queue.prompt = null;
     patterns?.reset();
+    projectChoice = null;
     settings.project = project;
     history = [];
     browser.clearContext();
@@ -1840,6 +1898,8 @@ async function handle(win, name, arg) {
   if (!settings.setup && !['ready', 'quit', 'min', 'setup', 'providerLink'].includes(name))
     throw Error('Complete the setup steps first.');
   switch (name) {
+    case 'chooseProject':
+      return chooseProject(arg?.id, arg?.label);
     case 'ready':
       sync();
       return;
@@ -2186,6 +2246,7 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    projectChoice = null;
     patterns?.reset();
     offer = null;
     activeSince = Date.now();

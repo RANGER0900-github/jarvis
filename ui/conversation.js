@@ -116,7 +116,14 @@
     const last = data.jobs.find((x) => x.status === 'completed' && x.query === view.query);
     const artifact = last?.steps.findLast((s) => s.output?.artifactId);
     let html = '';
-    if (view.invitation)
+    if (view.projectChoice)
+      html =
+        '<div class="answerOptions"><select aria-label="Continue a project" id="clarifySelect">' +
+        view.projectChoice.labels.map((name) => '<option>' + safe(name) + '</option>').join('') +
+        '</select>' +
+        btn('projectChoice', 'Continue', 'data-question="' + view.projectChoice.id + '"') +
+        '</div>';
+    else if (view.invitation)
       html =
         '<div class="answerOptions checkIn">' +
         view.invitation.labels
@@ -356,6 +363,11 @@
       id = b.closest('[data-id]')?.dataset.id,
       step = Number(b.dataset.step);
     const j = data.jobs.find((x) => x.id === id);
+    if (op === 'projectChoice') {
+      if (!(await call('chooseProject', { id: b.dataset.question, label: $('clarifySelect').value })))
+        msg('Ask to continue the project again.');
+      return;
+    }
     if (op === 'invite') return call('invitation', { id: b.dataset.offer, index: Number(b.dataset.index) });
     if (op === 'discard') return revisionMode(null);
     if (op === 'more' || op === 'prev') {

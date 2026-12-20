@@ -120,3 +120,31 @@ test('focus, speech style, notification limits and disabling suggestions', () =>
   for (const config of [{ breaks: false }, { quietStart: 14, quietEnd: 16 }])
     assert.equal(suggest({ ...ctx, settings: { proactive: true, ...config } }), undefined);
 });
+test('goals are local, editable, isolated by project and checked on completion', async (t) => {
+  const fs = require('node:fs'),
+    path = require('node:path'),
+    os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-goals-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const w = new (require('../src/workspace').Workspace)(root);
+  const lib = new (require('../src/library').Library)(w);
+  const { intent, run, goals } = require('../src/continuity');
+  const ctx = {
+    workspace: w,
+    library: lib,
+    settings: { projectTools: true },
+    signal: new AbortController().signal,
+    confirm: async () => true,
+  };
+  await run(intent('Add goal finish the landing page'), ctx);
+  assert.equal(goals(w)[0].localOnly, true);
+  assert.doesNotMatch(w.context('landing page'), /landing page/);
+  w.select('Other', true);
+  assert.equal(goals(w).length, 0);
+  assert.equal((await run(intent('Continue last project'), ctx)).projects.length, 2);
+  w.select('Default');
+  await assert.rejects(run(intent('Complete goal landing'), { ...ctx, confirm: async () => false }));
+  assert.equal(goals(w).length, 1);
+  await run(intent('Complete goal landing'), ctx);
+  assert.equal(goals(w).length, 0);
+});
