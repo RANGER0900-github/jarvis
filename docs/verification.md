@@ -1,6 +1,6 @@
-# Jarvis 5 preview verification
+# Jarvis 6 preview verification
 
-Run `npm test` for standard checks, then `node --test test/stress.js` for the offline stress suite. The latter simulates 25,000 instructions, 100,000 scheduled steps, interrupted deliveries, stale answers, provider failures, 90 days of check-ins and project memory retrievals. It uses synthetic services. Electron tests cover real UI interaction, including the calendar, timer panel, goals, diagnostics and visual brief.
+Run `npm test` for standard checks, then `node --test test/stress.js` for the offline stress suite. The latter simulates 100,000 English and Roman Hinglish commands, 1,000,000 scheduled steps, 25,000 interrupted deliveries, 50,000 stale answers, 50,000 provider failures, 365 days of check-ins, 10,000 project memory retrievals, 5,000 link-list changes and 10,000 compacted conversations. It uses synthetic services. Electron tests cover real UI interaction, including the calendar, timer panel, goals, diagnostics and visual brief.
 
 From a prepared source checkout with Electron installed, close other test runs and run `node scripts/endurance.js 60` for a one-minute smoke test. Omit the number for 24 hours. Keep the desktop awake. The script opens a disposable offline profile with speech disabled, repeatedly asks for volume and cancels before applying a value. It reports elapsed seconds and aggregate working set in MiB, which can count shared pages more than once. Inspect the trend and check for renderer errors. A short run cannot establish 24-hour reliability.
 

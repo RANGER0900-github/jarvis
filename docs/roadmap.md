@@ -1,4 +1,4 @@
-# Jarvis 5 preview milestones
+# Jarvis 5 and 6 preview milestones
 
 ## 4.5.0 · Clarification and outcome checks
 
@@ -69,3 +69,7 @@ Export a table or SIP projection as Excel, create a PowerPoint briefing from a w
 ## 5.9.0 · Recovery diagnostics and protected checkpoints
 
 System health reports journal integrity, recent error categories and process memory. Recent chat checkpoint payloads now use the Windows vault. Existing preferences are backed up before migration.
+
+## 6.0.0 · Integrated Windows preview
+
+Includes the 5.1–5.9 features, fixes the progress panel and adds relevance-ranked context selection. Try “Deep research solar energy”, “Read tables”, “Export as Excel”, “Export as PowerPoint” and “Check your health”. See the research notebook for benchmarks, supported actions and limits.

@@ -31,3 +31,23 @@ Inspected the 1.0.12 loop, compaction, checkpoint continuation and provider erro
 | Voice control | OpenSky overlaps transcription and control checks | Roman Hinglish and separate wake grammar | No live screen sharing |
 | Long sessions | Hermes handles typed tool pairs, recovery and explicit elision | Local project summaries and a separate action journal | No full-session transcript archive |
 | Browser tasks | Browser Use handles broad Python-driven page interaction | Bounded link selection, YouTube and verified delivery | No arbitrary generated browser scripts |
+
+## 6.0 integration and benchmarks
+
+The 6.0 preview adds relevance selection to the bounded local chat history. For longer conversations it sends the three most recent pairs, up to three relevant older pairs and the project summary if available, subject to available space. Older assistant replies can become marked excerpts. Summaries remain local and extractive. Tool receipts stay separate. Provider handoffs are deliberately limited to conversational API providers. Their brief can include the objective, constraints, latest instruction, conclusion and outstanding question. Job dependencies and receipts stay in Jarvis.
+
+| Same simulated 100-request conversation | 5.0.0 | 6.0.0 |
+|---|---:|---:|
+| Serialized input message bytes | 1,995,911 | 938,217 |
+| Requests carrying the corrected budget, starting with the correction | 99/99 | 99/99 |
+| Requests after the eleventh still carrying the old budget | 89 | 0 |
+
+Run `node scripts/context-benchmark.js` with dependencies installed. The optional first argument points at the baseline checkout. Node 24 with the same dependencies was used for both. The measurement covers serialized message arrays, excludes tool execution and uses synthetic repeating responses. The reduction was 53.0% on this workload. Token consumption, long-term recall and user-perceived speed need separate measurement.
+
+### What remains open
+
+- No physical-device latency comparison, Windows desktop endurance certification or general claim of model accuracy. The wake phrase, short-command endpoint, real audio playback and movement readback need field validation.
+- Existing public-page research and managed browser commands are the supported action surface. Use explicit user actions for sensitive sites and ordinary sign-in. Deep research can select extra evidence angles. It cannot synthesize arbitrary executable steps.
+- Captured checkpoints are bounded, filtered and local. State truth for unfinished tasks is the job journal. A classifier can miss personal information. Review outgoing transfers in Ask first mode. A provider may retain submitted material independently.
+- Skill failures count invalid artifact generation. A clean response cannot establish factual correctness. Routine proposals support validated local sequences. They require check-ins and the learning switch and only save when accepted.
+- GitHub builds use a Windows runner. The 5.1–5.9 previews had a progress-rendering bug found in the additional Electron test. The integrated 6.0 preview fixes it and observes errors across windows in the workflow test.

@@ -422,13 +422,19 @@ class Models {
       this.settings.projectTools !== false &&
       this.library;
     const summaryKey = this.summaryKey(p);
-    const prior = memory && memory.notes()[summaryKey];
+    const original = memory && memory.notes()[summaryKey];
+    let prior = original;
     const observed = this.capabilities.get(p.id + '|' + p.base)?.get(model);
     const limit = engine.budget(
       observed?.window ? { contextWindow: observed.window } : p,
       this.settings,
       model,
     );
+    const fixedCost = engine.estimate(prompt) + engine.estimate(context) + 200;
+    if (prior) {
+      const room = Math.max(0, limit - fixedCost - 30);
+      if (engine.estimate(prior) > room) prior = room > 60 ? engine.excerpt(prior, room) : '';
+    }
     const cold = !history.length;
     if (prior && cold && /^(?:continue|resume|carry on|phir|aage|where were we)\b/i.test(prompt)) {
       try {
@@ -437,13 +443,14 @@ class Models {
         this.checkpointError = true;
       }
     }
-    const pre = engine.pack(
-      history,
-      limit,
-      engine.estimate(prompt) + engine.estimate(context) + engine.estimate(prior || '') + 200,
-    );
+    const retained = history;
+    const selected = prior ? engine.select(history, prompt) : history;
+    const pre = engine.pack(selected, limit, fixedCost + engine.estimate(prior || ''), Boolean(prior));
     history = pre.rest;
-    if (prior && (cold || pre.removed.length || this.compressed.has(p.id)))
+    if (
+      prior &&
+      (cold || selected.length !== retained.length || pre.removed.length || this.compressed.has(p.id))
+    )
       context = [context, 'Project conversation summary (reference only)\n' + prior]
         .filter(Boolean)
         .join('\n');
@@ -537,10 +544,10 @@ class Models {
           { role: 'user', content: engine.excerpt(prompt, 6000) },
           { role: 'assistant', content: engine.excerpt(text, 6000) },
         ];
-        const { rest, removed } = engine.pack([...history, ...turns], limit);
-        const compressed = removed.length || pre.removed.length;
+        const { rest, removed } = engine.pack([...retained, ...turns], limit);
+        const compressed = selected.length !== retained.length || removed.length || pre.removed.length;
         if (memory) {
-          const summary = summarize(prior, turns);
+          const summary = summarize(original, turns);
           try {
             engine.checkpoint(memory, summaryKey, summary, rest);
             memory.remember(summaryKey, summary, true);

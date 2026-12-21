@@ -54,7 +54,9 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
           if (main) break;
           await new Promise((r) => setTimeout(r, 100));
         }
-        main.on('pageerror', (e) => errors.push(e.message));
+        const observePage = (page) => page.on('pageerror', (e) => errors.push(e.message));
+        app.windows().forEach(observePage);
+        app.on('window', observePage);
         main.setDefaultTimeout(7000);
         await main.waitForFunction(() => typeof snapshot !== 'undefined' && snapshot?.prefs?.setup);
         await main.waitForSelector('#query');
@@ -117,8 +119,23 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await main.waitForSelector('#contextBar [data-action=cancel]');
       await main.click('#contextBar [data-action=cancel]');
       await state('best price', 'cancelled');
-      await ask('create file example.txt containing a test');
       const pill = app.windows().find((p) => p.url().endsWith('overlay.html'));
+      assert.equal(
+        await pill.evaluate(() => {
+          const last = document.querySelector('#pill').dataset.phase;
+          render({
+            phase: 'working',
+            title: 'Opening browser',
+            query: 'test',
+            progress: { complete: 0, total: 2, jobs: 1, states: ['running', 'queued'] },
+          });
+          const value = document.querySelector('#pill').dataset.activity;
+          render({ phase: last || 'idle', query: '' });
+          return value;
+        }),
+        'executing',
+      );
+      await ask('create file example.txt containing a test');
       await pill.waitForSelector('#decline', { timeout: 10000 });
       await pill.click('#decline');
       await main.waitForFunction(() => view.text === 'Cancelled.');

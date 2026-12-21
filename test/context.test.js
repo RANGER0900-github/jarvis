@@ -123,3 +123,12 @@ test('new desktop recovery records use the injected vault', (t) => {
   assert.ok(!fs.readFileSync(path.join(lib.dir(), 'history.sqlite')).includes('unique marker'));
   assert.deepEqual(checkpoint(lib, 'session', 'summary'), turns);
 });
+test('relevant older turns stay paired while the last three exchanges are protected', () => {
+  const history = Array.from({ length: 24 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user',
+    content: i === 4 ? 'ceramic glaze' : 'message ' + i,
+  }));
+  const selected = require('../src/context').select(history, 'Which glaze?');
+  assert.deepEqual(selected, [history[4], history[5], ...history.slice(-6)]);
+  assert.equal(history.length, 24);
+});

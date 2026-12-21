@@ -7,6 +7,7 @@ let approval;
 function render(view) {
   const { phase, query, title, text, caption, message, preview, id } = view;
   const motion = canAnimate && view.motion !== false;
+  const progress = view.progress;
   document.body.classList.toggle('reduce', !motion);
   $('pill').dataset.phase = phase;
   $('pill').dataset.activity =
@@ -23,7 +24,7 @@ function render(view) {
         : phase;
   $('pill').classList.toggle('large', !!view.large);
   $('pill').classList.toggle('follow', !!view.follow);
-  const progress = view.progress;
+
   $('progress').hidden = !progress;
   if (progress) {
     $('track').replaceChildren(
