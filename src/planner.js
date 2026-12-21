@@ -5,6 +5,7 @@ const { plan } = require('./router');
 const { hasSecret } = require('./tasks');
 const { randomUUID } = require('node:crypto');
 const registry = {
+  mcp: ['mcp'],
   launch: ['browser'],
   research: ['research', 'projectTools'],
   shop: ['research', 'projectTools'],
@@ -37,7 +38,7 @@ const close =
 const opener =
   /^(?:open|start|launch) (?:google )?(chrome|edge|browser)$|^(chrome|edge|browser) (?:kholo|open karo)$/i;
 const sep =
-  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:list|mcp|query|open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
 function normalizeModel(text) {
   // Join dictated initials with a spoken model number only in a product query.
   const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -129,7 +130,7 @@ function isMulti(raw) {
     parts(q).length > 1
   );
 }
-function build(raw, settings = {}) {
+function build(raw, settings = {}, mcp) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > 12000 || hasSecret(raw))
     throw Error('Enter a task without credentials, up to 12,000 characters.');
   const q = clean(raw).replace(/^(?:run )?workflow[: ]+/i, '');
@@ -146,7 +147,7 @@ function build(raw, settings = {}) {
     tail = [id];
     return id;
   };
-  const clauses = parts(q);
+  const clauses = /^mcp [\w.-]+\/[\w.-]+\s+\{/i.test(q) ? [{ text: q }] : parts(q);
   const ends = new Set();
   let launches = 0;
   for (const part of clauses) {
@@ -179,6 +180,16 @@ function build(raw, settings = {}) {
       launch = undefined;
       source = undefined;
       price = undefined;
+    }
+    const external = mcp?.match(t);
+    if (external) {
+      source = add(
+        'mcp',
+        external.candidates.length === 1 ? external.candidates[0].label : 'Choose MCP tool',
+        external,
+      );
+      price = undefined;
+      continue;
     }
     const comparison = t.match(
       /^compare (?:the )?(top|best) (one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10)(?: results?| choices?| options?)?$/i,

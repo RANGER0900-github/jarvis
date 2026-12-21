@@ -57,6 +57,10 @@ async function verify() {
     assert.equal(JSON.parse(asar.extractFile(archive, 'package.json')).version, version);
     for (const file of [
       'src/main.js',
+      'src/mcp.js',
+      'ui/mcp.js',
+      'node_modules/@modelcontextprotocol/sdk/dist/cjs/client/index.js',
+      'node_modules/ajv/dist/2020.js',
       'node_modules/echarts/dist/echarts.min.js',
       'node_modules/pdfjs-dist/build/pdf.min.mjs',
       'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',

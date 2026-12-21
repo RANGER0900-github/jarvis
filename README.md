@@ -1,5 +1,7 @@
 # Jarvis for Windows
 
+**[6.3 source preview · Connect MCP tools](docs/mcp.md)** · [Windows builds and screenshots](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml)
+
 **[Jarvis 6.0 Windows preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v6.0.0)** · [Research and benchmarks](docs/research/README.md) · [Try the new commands and see screenshots](docs/roadmap.md) · [Testing and limitations](docs/verification.md)
 
 Use 6.0 for preview testing. Older 5.1–5.9 builds can miss progress updates. Try “List controls”, “Read tables”, “Make a presentation about wind power”, “Export as Excel” or “Check in less often”. Choose a previous version in Studio to compare revisions without changing the current artifact. The optional sequence learner is under Personal check-ins.

@@ -96,6 +96,7 @@ Object.assign(defaults, {
   research: true,
   media: true,
   agentTools: true,
+  mcp: true,
   summaries: true,
   updates: true,
   proactive: false,
@@ -614,6 +615,7 @@ function setAccess(input) {
     if (['running', 'queued'].includes(j.status)) agent.queue.stop(j, 'paused');
   cancel();
   access(settings, input);
+  void mcp?.close();
   if (!settings.browser) browser.clearContext();
   if (!settings.projectTools) {
     studio?.close();
@@ -876,7 +878,8 @@ function present({
     finish();
   }
 }
-let agent,
+let mcp,
+  agent,
   jobUpdate,
   spokenAt = 0;
 function publishJobs() {
@@ -1406,7 +1409,26 @@ function startJobs() {
     } catch {}
   }, 60000).unref();
   const { Agent } = require('./agent');
+  mcp = new (require('./mcp').Manager)({
+    settings,
+    dataDir,
+    vault,
+    launch: async (url) => {
+      const { dialog } = require('electron');
+      const choice = await dialog.showMessageBox(main, {
+        type: 'question',
+        title: 'MCP sign-in',
+        message: 'Sign in at ' + new URL(url).origin + '?',
+        buttons: ['Open browser', 'Cancel'],
+        cancelId: 1,
+        defaultId: 1,
+      });
+      if (choice.response !== 0 || locked) throw Error('Sign-in cancelled.');
+      await shell.openExternal(url);
+    },
+  });
   agent = new Agent({
+    mcp,
     locale: app.getSystemLocale(),
     settings,
     library,
@@ -1586,7 +1608,17 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         publishJobs();
         return;
       }
-      const multiple = require('./planner').isMulti(query);
+      if (
+        !editing &&
+        /^(?:(?:open|explore|browse|show) (?:the )?(?:mcp marketplace|mcps|mcp integrations)|mcp kholo)$/i.test(
+          query,
+        )
+      ) {
+        openPanel('connect');
+        send(main, 'exploreMcp');
+        return;
+      }
+      const multiple = require('./planner').isMulti(query) || !!mcp?.match(query);
       const familiar =
         multiple && require('./tasks').sequence(query, settings.language)?.scope === 'sequence';
       if (!editing && (current || agent.queue.busy || (multiple && !familiar))) {
@@ -1841,6 +1873,7 @@ function selectProject(name, create) {
     if (agent) agent.queue.prompt = null;
     patterns?.reset();
     projectChoice = null;
+    void mcp?.close();
     settings.project = project;
     history = [];
     browser.clearContext();
@@ -1990,6 +2023,29 @@ async function handle(win, name, arg) {
   if (!settings.setup && !['ready', 'quit', 'min', 'setup', 'providerLink'].includes(name))
     throw Error('Complete the setup steps first.');
   switch (name) {
+    case 'mcp': {
+      if (locked || !settings.setup || !mcp) throw Error('Unlock Jarvis first.');
+      if (arg?.op === 'run') {
+        if (typeof arg.id !== 'string' || !/^[-a-f0-9]{36}$/.test(arg.id) || !/^[a-f0-9]{20}$/.test(arg.item))
+          throw Error('Invalid tool.');
+        agent.queue.submit('MCP ' + arg.id + '/' + arg.item + ' ' + JSON.stringify(arg.args));
+        return true;
+      }
+      if (['stop', 'remove', 'replace', 'update', 'test'].includes(arg?.op)) {
+        for (const job of agent.queue.list()) {
+          if (!['running', 'queued'].includes(job.status)) continue;
+          if (
+            job.steps.some(
+              (s) =>
+                s.tool === 'mcp' &&
+                (arg.op === 'stop' || s.data.candidates.some((t) => t.account === arg.id)),
+            )
+          )
+            agent.queue.stop(job, arg.op === 'stop' ? 'cancelled' : 'paused');
+        }
+      }
+      return mcp.control(arg);
+    }
     case 'copyDiagnostics':
       if (locked || !settings.setup) throw Error('Unlock Jarvis first.');
       clipboard.writeText(diagnostics().detail);
@@ -2350,6 +2406,7 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    void mcp?.close();
     projectChoice = null;
     patterns?.reset();
     offer = null;
@@ -2391,7 +2448,8 @@ app.on('before-quit', (e) => {
   clearTimeout(nextAlert);
   utility?.dispose();
   cancel();
-  Promise.race([Promise.allSettled([desktop.dispose(), browser.dispose()]), delay(2000)]).finally(() =>
-    app.quit(),
-  );
+  Promise.race([
+    Promise.allSettled([desktop.dispose(), browser.dispose(), mcp?.close()]),
+    delay(2000),
+  ]).finally(() => app.quit());
 });

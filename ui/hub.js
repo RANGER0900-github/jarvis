@@ -21,6 +21,7 @@
     media: 'Media analysis & downloads',
     cloud: 'Configured cloud services',
     agentTools: 'External agents',
+    mcp: 'MCP integrations',
     background: 'Parallel background jobs',
     messaging: 'Discord messaging',
     files: 'File writes & exports',

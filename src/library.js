@@ -13,6 +13,7 @@ const permissions = [
   'media',
   'cloud',
   'agentTools',
+  'mcp',
   'background',
   'messaging',
   'files',

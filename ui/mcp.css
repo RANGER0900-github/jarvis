@@ -1,0 +1,230 @@
+#exploreMcp {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  width: 100%;
+  padding: 17px 20px;
+  color: var(--text);
+  border: 1px solid #8173ef55;
+  background: linear-gradient(110deg, #242443, #171c2b 80%);
+  border-radius: 17px;
+  margin: 16px 0;
+}
+#exploreMcp span {
+  font-size: 30px;
+  color: #bfb4ff;
+}
+#exploreMcp b {
+  margin-left: auto;
+  color: #b6b0ff;
+  font-size: 22px;
+}
+#exploreMcp small,
+#mcpHub small {
+  display: block;
+  font-weight: 440;
+  color: #abb2cd;
+  margin-top: 5px;
+  line-height: 1.5;
+}
+#mcpHub {
+  width: min(990px, 96vw);
+  height: min(780px, 94vh);
+  padding: 0;
+  border: 1px solid #ffffff24;
+  border-radius: 22px;
+  background: #101119;
+  color: var(--text);
+  box-shadow: 0 16px 80px #0009;
+}
+#mcpHub::backdrop {
+  background: #050710c9;
+  backdrop-filter: blur(12px);
+}
+#mcpHub[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+#mcpHub header,
+#mcpNav,
+#mcpHub .mcRow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#mcpHub header {
+  background: transparent;
+  padding: 0 24px;
+  justify-content: space-between;
+  height: 54px;
+  -webkit-app-region: no-drag;
+}
+#mcpNav {
+  padding: 14px 22px;
+  background: #171822;
+}
+#mcpHub button {
+  font-size: 13px;
+  color: #dddffa;
+  background: #25283a;
+  border: 1px solid #ffffff0f;
+  border-radius: 10px;
+  padding: 9px 13px;
+  cursor: pointer;
+}
+#mcpHub button:hover,
+#exploreMcp:hover {
+  border-color: #a191fb;
+}
+#mcpHub button.active,
+#mcpHub button.primary {
+  background: #b8afff;
+  color: #111225;
+  font-weight: 650;
+}
+#mcpHub .warn {
+  color: #ffb3a2;
+}
+#mcpNav .warn {
+  margin-left: auto;
+}
+#mcpBody {
+  height: auto;
+  overflow: auto;
+  padding: 22px 25px;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+}
+#mcpBody h2 {
+  margin: 0 0 10px;
+  font-size: 24px;
+  letter-spacing: -0.7px;
+}
+#mcpBody h3 {
+  margin: 12px 0;
+}
+#mcpBody p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #b6bbd0;
+  margin: 9px 0 15px;
+}
+#mcpBody input:not([type='checkbox']),
+#mcpBody select,
+#mcpBody textarea {
+  font: inherit;
+  font-size: 13px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 11px;
+  border-radius: 10px;
+  color: var(--text);
+  background: #0e101b;
+  border: 1px solid #ffffff22;
+}
+#mcpBody input:not([type='checkbox']),
+#mcpBody textarea {
+  width: 100%;
+}
+#mcpBody textarea {
+  font-family: Consolas, monospace;
+  min-height: 85px;
+  resize: vertical;
+}
+#mcpBody label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  color: #c3c6df;
+  margin: 10px 0;
+}
+#mcpBody label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#mcpBody input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+#mcpBody .mcRow > input {
+  flex: 1;
+}
+#mcpBody .mcRow > strong {
+  flex: 1;
+}
+.mcCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 13px;
+  margin: 18px 0;
+}
+.mcCard {
+  display: flex;
+  flex-direction: column;
+  padding: 17px;
+  border: 1px solid #ffffff14;
+  background: linear-gradient(138deg, #1c2030, #161720);
+  border-radius: 16px;
+  min-width: 0;
+}
+.mcCard .mcIcon {
+  display: grid;
+  place-items: center;
+  background: #38365e;
+  color: #d3caff;
+  height: 38px;
+  width: 38px;
+  border-radius: 12px;
+  font-weight: 700;
+}
+.mcCard:nth-child(3n + 2) .mcIcon {
+  background: #173c43;
+  color: #7bebe9;
+}
+.mcCard:nth-child(3n + 3) .mcIcon {
+  background: #432b4b;
+  color: #e8b4fb;
+}
+.mcCard .mcRow:last-child {
+  margin-top: auto;
+}
+#mcpBody .mcBlock {
+  padding: 16px;
+  background: #191c29;
+  border: 1px solid #ffffff14;
+  border-radius: 14px;
+  margin: 12px 0;
+}
+#mcpBody code {
+  font-size: 12px;
+  white-space: pre-wrap;
+  color: #bfb8fc;
+}
+#mcpMsg {
+  padding: 12px 24px;
+  color: #b6bef4;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+#mcpHub .mcStar {
+  border: 0;
+  background: none;
+  color: #ffdb8d;
+  font-size: 20px;
+  padding: 4px;
+}
+#mcpBody .mcBadge {
+  font-size: 11px;
+  color: #83dfd0;
+}
+#mcpBody .mcRow select {
+  width: auto;
+}
+#mcpBody .mcRow > input {
+  min-width: 150px;
+}
+#mcpBody .mcCard .mcRow:last-child {
+  justify-content: space-between;
+}

@@ -112,7 +112,7 @@ class Windows {
                   field instanceof HTMLOptionElement
                     ? field.selected !== field.defaultSelected
                     : field.value !== field.defaultValue ||
-                      (field instanceof HTMLInputElement && field.checked !== field.defaultChecked)
+                      (field instanceof HTMLInputElement && field.checked !== field.defaultChecked),
                 ),
             )
             .catch(() => true))
@@ -343,6 +343,10 @@ class Agent {
       ? { ...prior.at(-1).output, query: prior.at(-1).data.text || prior.at(-1).title }
       : undefined;
     const library = new Library(this.workspace);
+    if (s.tool === 'mcp') {
+      if (!this.mcp) throw wait('MCP is unavailable.');
+      return this.mcp.run(j, s, c, this.model(j, s, c), library);
+    }
     let artifact = prior.findLast((x) => x.output?.artifactId)?.output;
     let command = d.text;
     const form = questions.form(d, j.language, s.partial);

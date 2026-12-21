@@ -6,7 +6,9 @@ const { build, validate, registry } = require('./planner');
 const { hasSecret } = require('./tasks');
 
 const modes = { auto: 4, performance: 8, balanced: 3, eco: 2, sequential: 1 };
-const safeRead = (s) => ['shop', 'verify', 'research', 'recipient'].includes(s.tool);
+const safeRead = (s) =>
+  ['shop', 'verify', 'research', 'recipient'].includes(s.tool) ||
+  (s.tool === 'mcp' && s.data.candidates?.length > 0 && s.data.candidates.every((r) => r.effect === 'read'));
 const finished = (j) => ['completed', 'cancelled'].includes(j.status);
 const limit = (mode, free = os.freemem(), cores = os.availableParallelism()) =>
   mode === 'auto'
@@ -85,6 +87,7 @@ function recover(j, automatic) {
 class Scheduler {
   constructor({
     settings,
+    mcp,
     run,
     store,
     notify = () => {},
@@ -93,7 +96,7 @@ class Scheduler {
     dispose = () => {},
     now = Date.now,
   }) {
-    Object.assign(this, { settings, run, store, notify, done, blocked, dispose, now });
+    Object.assign(this, { settings, mcp, run, store, notify, done, blocked, dispose, now });
     this.jobs = new Map();
     this.active = new Map();
     this.resources = new Set();
@@ -157,7 +160,7 @@ class Scheduler {
     this.notify();
   }
   submit(text, opts = {}) {
-    const j = build(text, this.settings);
+    const j = build(text, this.settings, this.mcp);
     j.created = this.now();
     if (opts.saved) j.status = 'paused';
     j.saved = !!opts.saved;
@@ -458,7 +461,7 @@ class Scheduler {
     }
     if (this.running(j)) throw Error('Pause and wait for active steps to stop first.');
     if (op === 'edit') {
-      const revised = build(text, this.settings);
+      const revised = build(text, this.settings, this.mcp);
       const past = j.steps.filter(
         (s) =>
           s.status === 'completed' &&
