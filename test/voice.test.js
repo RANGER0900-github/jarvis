@@ -219,25 +219,10 @@ if (process.env.JARVIS_VOICE_TEST === '1') {
         'real offline engine, worklet and wake grammar recognize a spoken YouTube request',
       { timeout: 90000 },
       async (t) => {
-        const { execFileSync } = require('node:child_process');
         const { chromium } = require('playwright-core');
         const wav = hindi
           ? readFileSync(process.env.JARVIS_TEST_HINDI_WAV)
-          : execFileSync('ffmpeg', [
-              '-loglevel',
-              'error',
-              '-f',
-              'lavfi',
-              '-i',
-              'flite=voice=rms:text=Jarvis play Yellow by Coldplay on YouTube',
-              '-af',
-              'adelay=650,apad=pad_dur=2',
-              '-ar',
-              '16000',
-              '-f',
-              'wav',
-              'pipe:1',
-            ]);
+          : readFileSync(join(__dirname, 'fixtures/wake.wav'));
         const browser = await chromium.launch({
           executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
           args: ['--autoplay-policy=no-user-gesture-required'],

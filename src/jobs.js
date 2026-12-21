@@ -44,10 +44,11 @@ class Journal {
     this.db.close();
   }
 }
-function locks(s) {
+function locks(s, j) {
   const type = s.data.scope;
   if (s.tool === 'send') return ['messaging'];
-  if (['shop', 'research'].includes(s.tool) && s.data.launch !== undefined) return ['browser'];
+  if (['shop', 'research'].includes(s.tool) && s.data.launch !== undefined)
+    return ['search/' + j.id + '/' + s.group];
   if (['launch', 'cleanup'].includes(s.tool) || ['browser', 'sequence', 'routine'].includes(type))
     return ['browser', 'input'];
   if (['desktop', 'vision'].includes(type)) return ['input'];
@@ -199,7 +200,7 @@ class Scheduler {
             s.id < until &&
             s.status === 'queued' &&
             s.deps.every((i) => j.steps[i].status === 'completed') &&
-            !locks(s).some((k) => this.resources.has(k)),
+            !locks(s, j).some((k) => this.resources.has(k)),
         );
         if (s) {
           chosen = [j, s];
@@ -258,7 +259,7 @@ class Scheduler {
     const controller = new AbortController(),
       { signal } = controller;
     const key = j.id + '/' + s.id,
-      held = locks(s);
+      held = locks(s, j);
     this.active.set(key, { controller, j, s });
     for (const k of held) this.resources.add(k);
     s.started = this.now();
@@ -288,6 +289,13 @@ class Scheduler {
           if (!this.approvals.delete(id)) return;
           clearTimeout(timer);
           signal.removeEventListener('abort', deny);
+          if (ok) {
+            try {
+              check();
+            } catch {
+              ok = false;
+            }
+          }
           if (!signal.aborted) s.status = 'running';
           this.notify();
           resolve(ok);

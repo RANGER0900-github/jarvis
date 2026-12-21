@@ -922,6 +922,7 @@ function publishJobs() {
       query: j.query,
       title: s.stage || s.title,
       progress: {
+        concurrent: active.filter((x) => x.j === j).length,
         jobs: new Set(active.map((x) => x.j.id)).size,
         total,
         i: s.id,

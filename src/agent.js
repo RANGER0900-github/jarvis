@@ -13,6 +13,10 @@ const path = require('node:path');
 const questions = require('./questions');
 const { question, answer, choicesFor } = require('./dialogue');
 
+// Preserve the original session key for the first branch and older jobs.
+function branchWindow(job, group) {
+  return group ? { id: job.id + '/' + group } : job;
+}
 class Windows {
   constructor(options = {}) {
     this.options = options;
@@ -76,33 +80,56 @@ class Windows {
       waitUntil: 'domcontentloaded',
       timeout: 15000,
     });
-    session.owned.set(p, p.url());
-    return links(await p.content(), p.url());
+    signal.throwIfAborted();
+    const url = p.url();
+    const html = await p.content();
+    signal.throwIfAborted();
+    if (p.url() !== url || (await p.evaluate(() => window.__jarvisEdited !== false)))
+      throw wait('The search tab changed. Review it before continuing.');
+    signal.throwIfAborted();
+    session.owned.set(p, url);
+    return links(html, url);
   }
-  async close(j) {
-    const session = this.sessions.get(j.id);
-    if (!session) return { text: 'No tracked job tabs to close.' };
+  async close(j, signal) {
+    const sessions = [...this.sessions.entries()]
+      .filter(([key]) => key === j.id || key.startsWith(j.id + '/'))
+      .map(([, session]) => session);
+    if (!sessions.length) return { text: 'No tracked job tabs to close.' };
     let closed = 0,
       kept = 0;
-    for (const [page, url] of session.owned) {
-      if (page.isClosed()) continue;
-      if (
-        page.url() !== url ||
-        (await page
-          .evaluate(
-            () =>
-              window.__jarvisEdited !== false ||
-              !!document.querySelector('input[type=file], [contenteditable=true]'),
-          )
-          .catch(() => true))
-      ) {
-        kept++;
-        continue;
+    for (const session of sessions) {
+      for (const [page, url] of session.owned) {
+        signal?.throwIfAborted();
+        if (page.isClosed()) continue;
+        if (
+          page.url() !== url ||
+          (await page
+            .evaluate(
+              () =>
+                window.__jarvisEdited !== false ||
+                !!document.querySelector('input[type=file], [contenteditable=true], iframe') ||
+                [...document.querySelectorAll('input, textarea, option')].some((field) =>
+                  field instanceof HTMLOptionElement
+                    ? field.selected !== field.defaultSelected
+                    : field.value !== field.defaultValue ||
+                      (field instanceof HTMLInputElement && field.checked !== field.defaultChecked)
+                ),
+            )
+            .catch(() => true))
+        ) {
+          kept++;
+          continue;
+        }
+        signal?.throwIfAborted();
+        if (page.url() !== url) {
+          kept++;
+          continue;
+        }
+        await page.close().catch(() => {});
+        page.isClosed() ? closed++ : kept++;
       }
-      await page.close().catch(() => {});
-      page.isClosed() ? closed++ : kept++;
+      if (!session.browser.context.pages().length) await session.engine.close().catch(() => {});
     }
-    if (!session.browser.context.pages().length) await session.engine.close().catch(() => {});
     return {
       verified: true,
       evidence: 'tab state inspected',
@@ -128,14 +155,7 @@ class Agent {
       ...options,
       store,
       run: (...a) => this.run(...a),
-      dispose: (j) => {
-        if (
-          j.status === 'cancelled' &&
-          this.settings.browser &&
-          j.steps.some((s) => s.tool === 'cleanup' && s.status !== 'completed')
-        )
-          void this.windows.close(j).catch(() => {});
-      },
+      // Stop cancels pending cleanup too. Leave any open windows for the user.
     });
   }
   contacts() {
@@ -386,13 +406,14 @@ class Agent {
       if (a.version !== artifact.version)
         throw wait('Artifact changed. Open the latest version before editing.');
     }
+    const owner = branchWindow(j, s.group);
     const explicit = d.launch !== undefined;
     if (explicit && !p.browser) throw wait('Enable browser access to continue this task.');
-    if (explicit && !this.windows.sessions.has(j.id) && p.browser) {
+    if (explicit && !this.windows.sessions.has(owner.id) && p.browser) {
       const launch = j.steps[d.launch];
-      if (launch?.status === 'completed') await this.windows.launch(j, launch.data.channel, signal);
+      if (launch?.status === 'completed') await this.windows.launch(owner, launch.data.channel, signal);
     }
-    const session = explicit ? this.windows.sessions.get(j.id) : null;
+    const session = explicit ? this.windows.sessions.get(owner.id) : null;
     if (explicit && !session) throw wait('Restart the browser task to continue.');
     const browser = session?.browser || this.browser;
     const ctx = {
@@ -435,11 +456,11 @@ class Agent {
     }
     if (s.tool === 'clarify') throw wait(d.reason);
     if (s.tool === 'launch') {
-      const opened = await this.windows.launch(j, d.channel, signal);
+      const opened = await this.windows.launch(owner, d.channel, signal);
       if (opened?.page?.isClosed()) throw wait('The new browser tab closed.');
       return { verified: !!opened?.page || undefined, text: s.title + ' · ready.' };
     }
-    if (s.tool === 'cleanup') return this.windows.close(j);
+    if (s.tool === 'cleanup') return this.windows.close(j, signal);
     if (s.tool === 'download') {
       const file = await publicFile(d.url, signal, 10000000);
       const ext = {
@@ -478,7 +499,7 @@ class Agent {
       if (opts && !p.browser && !(p.tavilyEnabled && p.cloud) && !opts.query.includes('https://'))
         throw wait('Enable browser search or configure Tavily, then resume.');
       const query = opts?.query || require('./revisions').revisedQuery(filled?.query || d.query, s.revisions);
-      if (session && p.browser) ctx.directLinks = await this.windows.search(j, query, signal);
+      if (session && p.browser) ctx.directLinks = await this.windows.search(owner, query, signal);
       if (opts) {
         let result;
         try {

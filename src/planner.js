@@ -21,11 +21,11 @@ const literal =
   /^(?:type|dictate|take a note|save a note|write a note|remind me|remember|write code in|create file|ask (?:codex|hermes|gemini|nvidia))\b/i;
 const share = /\b(?:send|share|dm|message|forward|bhej(?:o| do|na))\b/i;
 const close =
-  /^(?:close (?:everything|all(?: (?:the )?(?:windows|tabs|apps))?|it|chrome|the browser)|sab (?:kuch )?band (?:kar do|karo))[.!]?$/i;
+  /^(?:close (?:everything|all(?: (?:the )?(?:windows|job tabs|tabs|apps))?|it|chrome|the browser)|sab (?:kuch )?band (?:kar do|karo))[.!]?$/i;
 const opener =
   /^(?:open|start|launch) (?:google )?(chrome|edge|browser)$|^(chrome|edge|browser) (?:kholo|open karo)$/i;
 const sep =
-  /(?:[,;]\s*|\s+)(?:(and (?:then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
 function normalizeModel(text) {
   // Join dictated initials with a spoken model number only in a product query.
   const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -60,16 +60,18 @@ function parts(q) {
     .replace(/\bdiscord,\s+(?=only if )/gi, 'discord ');
   const result = [];
   let pos = 0,
-    parallel = false;
+    parallel = false,
+    join = false;
   for (const m of q.matchAll(sep)) {
     if (!m.index || (!m[1] && !/[,;]/.test(m[0]))) continue;
     const before = q.slice(pos, m.index).trim();
     if (!before || literal.test(before) || (before.match(/["“”]/g) || []).length % 2) continue;
-    result.push({ text: before, parallel });
+    result.push({ text: before, parallel, join });
     pos = m.index + m[0].length;
+    join = /finally|at the end|akhir mein/i.test(m[1] || '');
     parallel = /meanwhile|parallel|saath mein|also|same time|while you/i.test(m[1] || '');
   }
-  result.push({ text: q.slice(pos).trim(), parallel });
+  result.push({ text: q.slice(pos).trim(), parallel, join });
   return result;
 }
 function clean(q) {
@@ -127,11 +129,33 @@ function build(raw, settings = {}) {
     return id;
   };
   const clauses = parts(q);
+  const ends = new Set();
+  let launches = 0;
   for (const part of clauses) {
     let t = clean(part.text)
       .replace(/[,;]+$/, '')
       .trim();
+    if (part.join && ends.size) {
+      tail = [...ends, ...tail];
+      ends.clear();
+      group++;
+      launch = source = price = undefined;
+      // A final action spans branches. Never guess which result to send or export.
+      if (
+        !close.test(t) &&
+        !literal.test(t) &&
+        /^(?:send|share|forward|dm|message|export|summarize|compare|save (?:it|this|the result))\b|\b(?:pdf|excel|csv|powerpoint|xlsx|pptx|ko discord)\b/i.test(
+          t,
+        )
+      ) {
+        add('clarify', 'Choose a result', {
+          reason: 'Put the action directly after the result you want to use, before the final step.',
+        });
+        continue;
+      }
+    }
     if (part.parallel) {
+      for (const id of tail) ends.add(id);
       tail = [];
       group++;
       launch = undefined;
@@ -207,6 +231,12 @@ function build(raw, settings = {}) {
       continue;
     }
     if (close.test(t)) {
+      if (launches > 1 && /^close (it|chrome|the browser)\b/i.test(t)) {
+        add('clarify', 'Choose which windows to close', {
+          reason: 'Say “close all job tabs” to close all unchanged task tabs, or leave them open.',
+        });
+        continue;
+      }
       add(
         'cleanup',
         'Close unchanged job tabs',
@@ -216,10 +246,13 @@ function build(raw, settings = {}) {
       continue;
     }
     if (open) {
-      if (steps.some((s) => s.tool === 'launch')) {
-        add('clarify', 'Choose one browser', { reason: 'Use a separate job for each browser.' });
+      if (launch !== undefined || launches >= 4) {
+        add('clarify', 'Choose one browser', {
+          reason: 'Use one browser per parallel branch, up to four browsers.',
+        });
         continue;
       }
+      launches++;
       launch = add('launch', 'Open ' + (open[1] || open[2]), { channel: (open[1] || open[2]).toLowerCase() });
       continue;
     }
@@ -311,10 +344,11 @@ function build(raw, settings = {}) {
       launch === undefined &&
       ['open', 'search'].includes(item.action.kind)
     ) {
-      if (steps.some((s) => s.tool === 'launch')) {
-        add('clarify', 'Separate the browser tasks', { reason: 'Use a new job for an independent browser.' });
+      if (launch !== undefined || launches >= 4) {
+        add('clarify', 'Separate the browser tasks', { reason: 'Use up to four browsers in one request.' });
         continue;
       }
+      launches++;
       launch = add('launch', 'Open isolated browser', { channel: 'browser' });
     }
     const id = add('command', item.title, {

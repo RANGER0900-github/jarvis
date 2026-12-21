@@ -29,11 +29,18 @@ function render(view) {
   if (progress) {
     $('track').replaceChildren(
       ...Array.from({ length: Math.min(64, progress.total) }, (_, i) => {
+        // Keep the active step visible for long workflows.
+        i += Math.max(0, Math.min(progress.total - 64, (progress.i || 0) - 32));
         const span = document.createElement('span');
         span.className = progress.states
-          ? { completed: 'passed', running: 'now', failed: 'broken', waiting: 'broken' }[
-              progress.states[i]
-            ] || ''
+          ? {
+              completed: 'passed',
+              running: 'now',
+              failed: 'broken',
+              waiting: 'broken',
+              uncertain: 'broken',
+              approval: 'now',
+            }[progress.states[i]] || ''
           : i < progress.i
             ? 'passed'
             : i === progress.i
@@ -47,9 +54,9 @@ function render(view) {
         ' / ' +
         progress.total +
         ' completed · ' +
-        progress.jobs +
-        ' active ' +
-        (progress.jobs === 1 ? 'request' : 'requests')
+        (progress.concurrent > 1
+          ? progress.concurrent + ' steps in parallel'
+          : progress.jobs + ' active ' + (progress.jobs === 1 ? 'request' : 'requests'))
       : progress.count
         ? progress.count + ' of ' + progress.total + ' sources checked'
         : 'Step ' +

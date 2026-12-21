@@ -14,6 +14,20 @@ permissions:
   contents: read
 
 jobs:
+  windows11:
+    name: Windows 11 ARM64 workflow logic
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test test/parallel.test.js test/context.test.js test/voice.test.js
   windows:
     outputs:
       tag: ${{ steps.bundle.outputs.tag }}
@@ -30,12 +44,40 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Check offline speech models
         run: npm run model
+      - name: Check browser and prepare isolated screenshots
+        shell: pwsh
+        run: |
+          $chrome = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
+          if (!(Test-Path $chrome)) { throw 'Chrome missing' }
+          "JARVIS_TEST_CHROMIUM=$chrome" >> $env:GITHUB_ENV
+          "CHROMIUM_PATH=$chrome" >> $env:GITHUB_ENV
+          New-Item -Type Directory -Path screenshots
+      - name: Test a synthetic wake phrase through the offline speech engine
+        env:
+          JARVIS_VOICE_TEST: "1"
+        run: node --test test/voice.test.js
       - name: Run the standard test suite
         run: npm test
       - name: Test setup, Windows key storage, sample playback and compact panel
         env:
           JARVIS_ELECTRON_TEST: "1"
+          JARVIS_JOB_SHOTS: screenshots
         run: node --test --test-concurrency=1 test/setup-electron.test.js test/jobs-electron.test.js
+      - name: Show test results on mobile
+        if: always()
+        shell: pwsh
+        run: |
+          "## Jarvis desktop checks" >> $env:GITHUB_STEP_SUMMARY
+          "Tests so far **${{ job.status }}** on Windows Server x64. See the Windows 11 ARM64 job separately for logic tests." >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "Download **Jarvis-screenshots** under Artifacts for the offline test session. The synthetic microphone and test sites use no personal accounts." >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Jarvis-screenshots
+          path: screenshots/*.png
+          retention-days: 7
+          if-no-files-found: warn
       - name: Build the Windows x64 installer
         env:
           ELECTRON_BUILDER_COMPRESSION_LEVEL: 2
@@ -94,7 +136,7 @@ jobs:
 
   stage-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.stage_release
-    needs: windows
+    needs: [windows, windows11]
     runs-on: ubuntu-latest
     permissions:
       contents: write
