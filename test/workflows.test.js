@@ -118,7 +118,7 @@ test('unverified browser results and cancellation stop remaining steps', async (
   await assert.rejects(execute(plan, ctx), /aborted/);
   assert.equal(n, 2);
 });
-test('Auto stays on the same service and reviews a single exchange on failover', async (t) => {
+test('Auto stays on the same service and reviews the bounded objective and latest turn on failover', async (t) => {
   const ctx = setup(t),
     payloads = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -138,7 +138,9 @@ test('Auto stays on the same service and reviews a single exchange on failover',
   await assert.rejects(execute(say('Explain this again'), ctx), /Cancelled/);
   assert.equal(payloads.length, 2);
   assert.match(preview, /Which one/);
-  assert.doesNotMatch(preview, /Compare OLED/);
+  assert.match(preview, /Compare OLED/);
+  assert.match(preview, /Redacted task brief/);
+  assert.ok(preview.length < 2000);
   ctx.confirm = async () => true;
   await execute(say('Explain this again'), ctx);
   assert.equal(payloads[2][1].messages.at(-1).content, preview);

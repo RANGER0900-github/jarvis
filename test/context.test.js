@@ -41,3 +41,18 @@ test('duplicate exchanges shrink as intact pairs and newest constraints survive'
   assert.equal(safe('api key is sample'), false);
   assert.equal(safe('read my clipboard'), false);
 });
+test('transfer briefs replace corrected limits, remove identifiers and reject private requests', () => {
+  const { brief, capabilities } = require('../src/brief');
+  const a = brief(null, 'Find a laptop', 'See https://example.org/test?a=b or ask x@example.org');
+  assert.doesNotMatch(JSON.stringify(a), /example/);
+  const b = brief(brief(a, 'budget 80000', 'ok'), 'budget 65000', 'ok');
+  assert.equal(b.constraints.budget, 'budget 65000');
+  assert.equal(brief(a, 'read my clipboard', 'ok'), null);
+  assert.deepEqual(
+    capabilities(
+      [{ name: 'models/small', inputTokenLimit: 4096, input_modalities: ['video'] }],
+      'gemini',
+    ).get('small'),
+    { window: 4096, media: ['video'] },
+  );
+});

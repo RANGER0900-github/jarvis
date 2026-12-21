@@ -205,6 +205,7 @@ function describe(profiles, routing) {
 class Models {
   constructor({ settings, vault, save, dataDir, agents }) {
     Object.assign(this, { settings, vault, save, dataDir, agents });
+    this.capabilities = new Map();
     this.chats = new Map();
     this.compressed = new Set();
     this.generation = 0;
@@ -270,6 +271,10 @@ class Models {
     );
     const valid = responses.filter((r) => r.status === 'fulfilled');
     if (!valid.length) throw responses[0].reason;
+    this.capabilities.set(
+      p.id + '|' + p.base,
+      require('./brief').capabilities(valid[0].value.data || valid[0].value.models || [], p.id),
+    );
     const inventories = valid.map((r) => (r.value.data || r.value.models || []).map((v) => v.id || v.name));
     // A selected model must be advertised for every key in this pool.
     if (p.id === 'nvidia' && valid.length !== responses.length)
@@ -417,7 +422,12 @@ class Models {
       this.library;
     const summaryKey = this.summaryKey(p);
     const prior = memory && memory.notes()[summaryKey];
-    const limit = engine.budget(p, this.settings, model);
+    const observed = this.capabilities.get(p.id + '|' + p.base)?.get(model);
+    const limit = engine.budget(
+      observed?.window ? { contextWindow: observed.window } : p,
+      this.settings,
+      model,
+    );
     const cold = !history.length;
     if (prior && cold && /^(?:continue|resume|carry on|phir|aage|where were we)\b/i.test(prompt)) {
       try {
