@@ -37,11 +37,18 @@ function prefs(input, next) {
   )
     next.focusUntil = input.focusUntil;
 }
-function command(raw, now = Date.now()) {
+function command(raw, now = Date.now(), settings = {}) {
   const t = raw
     .toLowerCase()
     .replace(/[.!?]+$/, '')
     .trim();
+  if (/^(?:check in less(?: often)?|fewer check.ins|kam bola karo|kam poocha karo)$/.test(t))
+    return { frequency: Math.max(1, (settings.frequency || 3) - 1) };
+  if (/^(?:check in more(?: often)?|more check.ins|zyada poocha karo)$/.test(t))
+    return { frequency: Math.min(6, (settings.frequency || 3) + 1) };
+  if (/^(?:stop (?:the )?progress updates|updates band karo)$/.test(t)) return { updates: false };
+  if (/^(?:resume progress updates|updates chalu karo)$/.test(t)) return { updates: true };
+  if (/^(?:stop (?:the )?late night check.ins|raat ko mat poochna)$/.test(t)) return { nights: false };
   if (/^(?:stop calling me sir|don['’]?t call me sir)$/.test(t)) return { noSir: true };
   if (/^call me sir$/.test(t)) return { noSir: false };
   if (/^(?:keep (?:your )?(?:answers|replies) short(?:er)?|short answers|short mein bolo)$/.test(t))
@@ -71,3 +78,34 @@ function tone(p, failed, invitation, now = new Date()) {
   return 'calm';
 }
 module.exports = { profiles, prefs, command, direction, tone };
+
+// Neutral statements about actual progress only. Never narrate page or model text.
+function progress(p, view, previous) {
+  const hi = p.language === 'hinglish',
+    stats = view.progress;
+  const signature = JSON.stringify([view.job, view.title, stats?.complete, stats?.count, stats?.i]);
+  if (signature === previous) return;
+  let text;
+  if (stats?.count > 0)
+    text = hi
+      ? stats.total + ' mein se ' + stats.count + ' sources check ho gaye.'
+      : stats.count + ' of ' + stats.total + ' sources checked.';
+  else if (stats?.jobs && Number.isInteger(stats.complete))
+    text = hi
+      ? stats.total + ' mein se ' + stats.complete + ' steps poore hue.'
+      : stats.complete + ' of ' + stats.total + ' steps completed.';
+  else if (/retry|reconnect|recover/i.test(view.title))
+    text = hi
+      ? 'Connection mein dikkat hai. Dobara koshish kar raha hoon.'
+      : 'The connection was interrupted. I’m trying again.';
+  else if (/research|source|search|checking/i.test(view.title))
+    text = hi ? 'Main sources check kar raha hoon.' : 'I’m checking the available sources.';
+  else if (/export|pdf|saving/i.test(view.title))
+    text = hi ? 'File taiyaar ho rahi hai.' : 'I’m preparing the file.';
+  else
+    text = hi
+      ? 'Kaam jaari hai. Aap beech mein badlav bata sakte hain.'
+      : 'Still working. You can interrupt me with a correction.';
+  return { signature, text };
+}
+module.exports.progress = progress;

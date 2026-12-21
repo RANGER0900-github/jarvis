@@ -57,3 +57,7 @@ Deep research can select up to two additional evidence angles. Models choose fro
 ## 5.6.0 · Optional sequence learning and versioned skills
 
 Enable repeated-sequence suggestions and check-ins to review reusable routines after three successful runs. Restoring previous skill versions and pausing after three malformed outputs are supported.
+
+## 5.7.0 · Conversational feedback and progress updates
+
+Try “check in less often”, “kam bola karo”, “updates band karo” or “wahi continue karo”. Repeated unchanged status announcements are suppressed.

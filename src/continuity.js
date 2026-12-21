@@ -3,6 +3,8 @@ const { hasSecret } = require('./tasks');
 function intent(raw) {
   const t = raw.trim().replace(/[.!?]+$/, '');
   if (hasSecret(t)) return;
+  if (/^(?:wahi continue karo|pichla project kholo|pichle project se shuru karo)$/i.test(t))
+    return { op: 'resume', when: 'last' };
   if (/^(?:what do you remember about me|show my memories|meri memories dikhao)$/i.test(t))
     return { op: 'review' };
   if (/^(?:show|list|read)(?: my)?(?: unfinished| pending| open)? goals$|^mere goals dikhao$/i.test(t))

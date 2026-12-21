@@ -635,7 +635,7 @@ function endProgress() {
   stopAside();
 }
 function scheduleProgress(task, item) {
-  let n = 0;
+  let previous;
   const tick = () => {
     if (current !== task || task.signal.aborted) return;
     if (
@@ -647,19 +647,13 @@ function scheduleProgress(task, item) {
       !locked &&
       !(settings.quietMedia && item.action?.kind === 'youtube')
     ) {
-      const hi = settings.language === 'hinglish';
-      let line = hi
-        ? 'Kaam jaari hai. Main aapko update deta rahunga.'
-        : view.title + '. I’m still working on it.';
-      if (item.op === 'sip' && n % 2 === 0)
-        line = hi
-          ? 'SIP ka return market par depend karta hai.'
-          : 'A SIP invests regularly. Its return depends on the market.';
-      else if (n % 2)
-        line = hi
-          ? 'Main abhi bhi kaam kar raha hoon.'
-          : 'Still working. You can stop this task at any time.';
-      n++;
+      const next = require('./personality').progress(settings, view, previous);
+      if (!next) {
+        progressTimer = setTimeout(tick, 45000);
+        return;
+      }
+      previous = next.signature;
+      const line = next.text;
       stopAside();
       aside = randomUUID();
       render({ ...view, aside: line });
@@ -1404,6 +1398,7 @@ function takeOffer(id, index) {
 }
 
 function startJobs() {
+  let lastAnnouncement;
   setInterval(() => {
     try {
       checkIn();
@@ -1468,13 +1463,12 @@ function startJobs() {
       Date.now() - spokenAt < 45000
     )
       return;
+    const next = require('./personality').progress(settings, view, lastAnnouncement);
+    if (!next) return;
+    lastAnnouncement = next.signature;
     spokenAt = Date.now();
     aside = randomUUID();
-    const { complete, total } = view.progress;
-    const text =
-      settings.language === 'hinglish'
-        ? total + ' mein se ' + complete + ' steps poore hue.'
-        : complete + ' of ' + total + ' steps completed. ' + view.title + '.';
+    const text = next.text;
     render({ ...view, aside: text });
     send(audio, 'suspend', { interrupt: settings.interrupt, barge: true });
     localSpeak([text], aside);
@@ -1537,7 +1531,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   }
   if (!editing) {
     try {
-      const change = require('./personality').command(query);
+      const change = require('./personality').command(query, Date.now(), settings);
       if (change) {
         if (view.invitation) cancel();
         updatePrefs(change);

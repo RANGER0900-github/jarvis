@@ -97,3 +97,13 @@ test('learning preserves the player volume target', () => {
   const result = require('../src/router').routine(seq.lines);
   assert.deepEqual(result[1].action, seq.steps[1].action);
 });
+test('progress uses live counts, avoids repeated status and respects feedback', () => {
+  const { progress, command } = require('../src/personality');
+  const v = { title: 'Checking', progress: { count: 3, total: 8 } };
+  const first = progress({}, v);
+  assert.match(first.text, /3 of 8/);
+  assert.equal(progress({}, v, first.signature), undefined);
+  assert.equal(command('kam bola karo', 0, { frequency: 2 }).frequency, 1);
+  assert.equal(command('check in more often', 0, { frequency: 6 }).frequency, 6);
+  assert.equal(require('../src/continuity').intent('wahi continue karo').when, 'last');
+});
