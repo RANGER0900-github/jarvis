@@ -19,6 +19,18 @@ const registry = {
 };
 const literal =
   /^(?:type|dictate|take a note|save a note|write a note|remind me|remember|write code in|create file|ask (?:codex|hermes|gemini|nvidia))\b/i;
+const namedChat = /^ask (?:gemini|nvidia)\b/i;
+// Keep dictation and agent prompts literal. Only split a named chat on an
+// explicit second chat request or a final local timer after parallel work.
+function chatBoundary(before, connector, after, parallel) {
+  return (
+    namedChat.test(before) &&
+    ((/meanwhile|parallel|saath mein|same time/i.test(connector) && namedChat.test(after)) ||
+      (parallel &&
+        /finally|at the end|akhir mein/i.test(connector) &&
+        /^set (?:a )?(?:timer for )?\d+ (?:seconds?|minutes?|hours?)(?: timer)?[.!?]?$/i.test(after)))
+  );
+}
 const share = /\b(?:send|share|dm|message|forward|bhej(?:o| do|na))\b/i;
 const close =
   /^(?:close (?:everything|all(?: (?:the )?(?:windows|job tabs|tabs|apps))?|it|chrome|the browser)|sab (?:kuch )?band (?:kar do|karo))[.!]?$/i;
@@ -48,16 +60,17 @@ function priceRequest(text) {
   );
 }
 function parts(q) {
-  if (literal.test(q)) return [{ text: q }];
+  if (literal.test(q) && !namedChat.test(q)) return [{ text: q }];
   // Offline dictation often omits punctuation between spoken clauses.
-  q = q
-    .replace(/^(open (?:google )?(?:chrome|edge|browser)) (?=research |search for |find the )/i, '$1 then ')
-    .replace(
-      /\b(price|prices|link|results?) (?=(?:send|share) (?:the |it |this ).+?\bdiscord\b)/gi,
-      '$1 then ',
-    )
-    .replace(/\bdiscord (?=close everything\b)/gi, 'discord then ')
-    .replace(/\bdiscord,\s+(?=only if )/gi, 'discord ');
+  if (!namedChat.test(q))
+    q = q
+      .replace(/^(open (?:google )?(?:chrome|edge|browser)) (?=research |search for |find the )/i, '$1 then ')
+      .replace(
+        /\b(price|prices|link|results?) (?=(?:send|share) (?:the |it |this ).+?\bdiscord\b)/gi,
+        '$1 then ',
+      )
+      .replace(/\bdiscord (?=close everything\b)/gi, 'discord then ')
+      .replace(/\bdiscord,\s+(?=only if )/gi, 'discord ');
   const result = [];
   let pos = 0,
     parallel = false,
@@ -65,7 +78,12 @@ function parts(q) {
   for (const m of q.matchAll(sep)) {
     if (!m.index || (!m[1] && !/[,;]/.test(m[0]))) continue;
     const before = q.slice(pos, m.index).trim();
-    if (!before || literal.test(before) || (before.match(/["“”]/g) || []).length % 2) continue;
+    if (
+      !before ||
+      (literal.test(before) && !chatBoundary(before, m[1] || '', q.slice(m.index + m[0].length), parallel)) ||
+      (before.match(/["“”]/g) || []).length % 2
+    )
+      continue;
     result.push({ text: before, parallel, join });
     pos = m.index + m[0].length;
     join = /finally|at the end|akhir mein/i.test(m[1] || '');
@@ -99,7 +117,7 @@ function missing(t) {
 function isMulti(raw) {
   const q = clean(raw);
   if (require('./questions').identify(q)) return true;
-  if (literal.test(q)) return false;
+  if (literal.test(q)) return namedChat.test(q) && parts(q).length > 1;
   return (
     !!missing(q) ||
     priceRequest(q) ||

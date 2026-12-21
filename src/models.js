@@ -125,8 +125,26 @@ async function request(config, path, { body, key, signal, session, budget } = {}
     );
   }
   if (!res.ok) {
-    await res.body?.cancel();
-    throw serviceError(res);
+    const error = serviceError(res);
+    // NIM advertises models even while their serving function is unavailable.
+    // Inspect a bounded error body only on the fixed NIM endpoint. Never echo it.
+    if (config.id === 'nvidia' && config.base === catalog.nvidia.base && res.status === 400 && res.body) {
+      let detail;
+      try {
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of res.body) {
+          if ((size += chunk.length) > 8192) break;
+          chunks.push(chunk);
+        }
+        detail = JSON.parse(Buffer.concat(chunks).toString()).detail;
+      } catch {}
+      if (typeof detail === 'string' && /\bDEGRADED function cannot be invoked\b/i.test(detail)) {
+        error.degraded = true;
+        error.message = 'The selected NVIDIA model is temporarily unavailable. Try another model.';
+      }
+    } else await res.body?.cancel();
+    throw error;
   }
   let bytes = 0;
   const parts = [];
@@ -563,4 +581,36 @@ class Models {
     return { text };
   }
 }
-module.exports = { request, Models, describe, normalize, endpoint, catalog, hasGemini, gate };
+// Text responses only. Keep retries inside the caller's job budget and provider permissions.
+async function askText(ctx, prompt, options, automatic, review = false) {
+  const { models, settings, signal } = ctx;
+  const id = options.provider,
+    profile = settings.profiles[id];
+  try {
+    return await models.ask(prompt, options);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (options.code || review || settings.profiles[id] !== profile || (automatic && profile.auto === false))
+      throw error;
+    const stage = ctx.route || ctx.stage;
+    if (error.degraded && id === 'nvidia' && !options.fast && profile.model === catalog.nvidia.model) {
+      stage?.('NVIDIA · switching to Lightning');
+      const result = await models.ask(prompt, { ...options, fast: true });
+      return {
+        ...result,
+        fallbackModel: catalog.nvidia.fast,
+        detail: 'Nemotron Ultra unavailable · used ' + catalog.nvidia.fast,
+      };
+    }
+    if (!automatic && ['gemini', 'nvidia'].includes(id) && error.status === 503) {
+      const wait = models.routing.remaining(profile);
+      if (wait > 60000) throw error;
+      stage?.(catalog[id].name + ' busy · retrying in ' + Math.ceil(wait / 1000) + 's');
+      await require('node:timers/promises').setTimeout(wait + 50, undefined, { signal });
+      if (settings.profiles[id] !== profile) throw Error('Connection changed. Try the request again.');
+      return models.ask(prompt, options);
+    }
+    throw error;
+  }
+}
+module.exports = { askText, request, Models, describe, normalize, endpoint, catalog, hasGemini, gate };

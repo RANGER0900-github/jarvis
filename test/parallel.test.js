@@ -153,3 +153,108 @@ if (executablePath)
     assert.equal(second.page.isClosed(), true);
     assert.equal(await first.page.locator('input').inputValue(), 'keep');
   });
+
+test('named parallel chat requests keep their own words, with a timer only after both', () => {
+  const { isMulti, parts } = require('../src/planner');
+  const text = 'Ask Gemini about tea meanwhile ask NVIDIA about coffee and finally set a timer for 5 minutes';
+  assert.ok(isMulti(text));
+  const j = build(text, settings);
+  assert.deepEqual(
+    j.steps.map((s) => s.data.text),
+    ['Ask Gemini about tea', 'ask NVIDIA about coffee', 'set a timer for 5 minutes'],
+  );
+  assert.deepEqual(j.steps[2].deps, [0, 1]);
+  for (const q of [
+    'Ask Gemini "test meanwhile ask NVIDIA about tea"',
+    'Ask Gemini how to open Edge then send a message',
+    'Ask Codex to help meanwhile ask NVIDIA about tea',
+    'Type hello meanwhile ask Gemini about tea',
+  ])
+    assert.equal(parts(q).length, 1);
+});
+
+if (executablePath)
+  test(
+    'parallel browser research saves both reports, closes only owned tabs and survives restart',
+    { timeout: 60000 },
+    async (t) => {
+      const fs = require('node:fs'),
+        path = require('node:path'),
+        os = require('node:os');
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-dual-'));
+      const { Workspace } = require('../src/workspace'),
+        { Library } = require('../src/library');
+      const workspace = new Workspace(root, 'Default');
+      const windows = new Windows({ headless: true, executablePath });
+      const launch = windows.launch.bind(windows);
+      const opened = [];
+      windows.launch = async (job, channel, signal) => {
+        const session = await launch(job, channel, signal);
+        opened.push(session);
+        await session.browser.context.route('**/*', (r) => {
+          const url = new URL(r.request().url());
+          const q = url.searchParams.get('q');
+          if (!['tea', 'coffee'].includes(q)) return r.abort();
+          return r.fulfill({
+            contentType: 'text/html',
+            body: '<a href="https://example.org/' + q + '"><h3>' + q + '</h3></a>',
+          });
+        });
+        return session;
+      };
+      t.mock.method(require('node:dns/promises'), 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+      t.mock.method(require('node:https'), 'get', (url, opts, cb) => {
+        const { Readable } = require('node:stream'),
+          { EventEmitter } = require('node:events');
+        const data = Readable.from([
+          Buffer.from(
+            '<html><head><title>Source</title></head><body><p>' +
+              ('This article discusses the origins of ' + url.pathname + ' and farming. ').repeat(10) +
+              '</p></body></html>',
+          ),
+        ]);
+        data.statusCode = 200;
+        data.headers = { 'content-type': 'text/html' };
+        queueMicrotask(() => cb(data));
+        return new EventEmitter();
+      });
+      const vault = {
+        seal: (x) => Buffer.from(x).toString('base64'),
+        open: (x) => Buffer.from(x, 'base64').toString(),
+      };
+      const make = () =>
+        new Agent({
+          settings: { ...settings, project: 'Default' },
+          vault,
+          dataDir: root,
+          windows,
+          workspace,
+          models: {},
+          context: () => ({ workspace }),
+        });
+      let agent = make();
+      t.after(async () => {
+        agent.queue.store?.close();
+        await Promise.allSettled(opened.map((s) => s.engine.close()));
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 });
+      });
+      const j = agent.queue.submit(
+        'Open Chrome and research tea meanwhile open Edge and research coffee and finally close everything',
+      );
+      for (let i = 0; i < 1000 && agent.queue.busy; i++) await new Promise((r) => setTimeout(r, 40));
+      assert.equal(j.status, 'completed', JSON.stringify(j.steps.map((s) => [s.status, s.error])));
+      assert.equal(opened.length, 2);
+      assert.ok(opened.every((s) => s.page.isClosed()));
+      agent.queue.store.close();
+      agent = make();
+      const recovered = agent.queue.get(j.id);
+      assert.equal(recovered.status, 'completed');
+      const reports = new Library(workspace);
+      assert.equal(reports.list().length, 2);
+      for (const step of recovered.steps.filter((s) => s.tool === 'research')) {
+        const saved = reports.select(step.output.artifactId);
+        assert.equal(saved.sources[0].url, 'https://example.org/' + step.data.query);
+        assert.ok(saved.body.includes('/' + step.data.query));
+      }
+    },
+  );

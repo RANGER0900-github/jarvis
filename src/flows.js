@@ -1,7 +1,7 @@
 'use strict';
 const { hasSecret, privateIntent } = require('./tasks');
 const { builtin, enabled } = require('./library');
-const { catalog } = require('./models');
+const { catalog, askText } = require('./models');
 const { localProfile } = require('./providers');
 const { unwrap } = require('./workspace');
 const { research, webMedia, publicUrl, rates, deposits } = require('./research');
@@ -322,21 +322,26 @@ async function generate(ctx, approve, prompt, kind, privateData = false) {
     signal.throwIfAborted();
     ctx.stage('Drafting with ' + catalog[provider].name);
     try {
-      const r = await models.ask(prompt, {
-        signal,
-        provider,
-        isolated: true,
-        code: kind === 'app' || kind === 'chart',
-        fast: settings.auto && settings.routingMode === 'fast',
-        budget: settings.auto && eligible.length > 1 ? 45000 : 90000,
-      });
+      const r = await askText(
+        ctx,
+        prompt,
+        {
+          signal,
+          provider,
+          isolated: true,
+          code: kind === 'app' || kind === 'chart',
+          fast: settings.auto && settings.routingMode === 'fast',
+          budget: settings.auto && eligible.length > 1 ? 45000 : 90000,
+        },
+        settings.auto,
+      );
       if (hasSecret(r.text)) throw Error('Generated output contained sensitive credentials.');
       return unwrap(r.text).trim();
     } catch (e) {
       signal.throwIfAborted();
       if (
         !settings.auto ||
-        !(e.unavailable || [401, 403, 404, 408, 429].includes(e.status) || e.status >= 500)
+        !(e.degraded || e.unavailable || [401, 403, 404, 408, 429].includes(e.status) || e.status >= 500)
       )
         throw e;
       last = e;

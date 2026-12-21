@@ -8,7 +8,7 @@ const { _electron: electron } = require('playwright-core');
 if (process.env.JARVIS_ELECTRON_TEST === '1')
   test(
     'Main assistant plans requests, exports PDF, handles natural replies in place and recovers after restart',
-    { timeout: 140000 },
+    { timeout: 210000 },
     async (t) => {
       const root = path.resolve(__dirname, '..'),
         profile = fs.mkdtempSync(path.join(root, '.jarvis-test-'));
@@ -209,6 +209,28 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await shot('design');
       await main.click('.answerForm button');
       await state('visual brief', 'completed');
+      // Drive an independent timer and an artifact chain through the same main input.
+      await main.evaluate(() => call('permissions', { mode: 'full' }));
+      const multi =
+        'Build a SIP calculator then export as PDF meanwhile set a timer for 10 minutes and finally close everything';
+      await ask(multi);
+      await state(multi, 'completed');
+      const finished = (await jobs()).find((job) => job.query === multi);
+      assert.deepEqual(
+        finished.steps.map((step) => step.deps),
+        [[], [0], [], [0, 1, 2]],
+      );
+      assert.equal(fs.readFileSync(finished.steps[1].output.detail).subarray(0, 5).toString(), '%PDF-');
+      await shot('multitasking');
+      await app.close();
+      app = null;
+      await start();
+      const restored = (await jobs()).find((job) => job.id === finished.id);
+      assert.equal(restored.status, 'completed');
+      assert.deepEqual(
+        restored.steps.map((s) => s.attempts),
+        [1, 1, 1, 1],
+      );
       assert.deepEqual(errors, []);
     },
   );

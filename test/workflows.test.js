@@ -278,3 +278,49 @@ test('stress · 1,000 isolated simulated chat completions, 20 in flight', async 
   assert.equal(globalThis.fetch.mock.callCount(), 1000);
   assert.equal(c.models.chats.size, 0);
 });
+
+test('NIM degraded Ultra uses Lightning once and never switches on ordinary 400 errors', async (t) => {
+  const ctx = setup(t),
+    calls = [];
+  let detail = "Function id 'fixture': DEGRADED function cannot be invoked";
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.ok(url.startsWith(catalog.nvidia.base));
+    const { model } = JSON.parse(init.body);
+    calls.push(model);
+    return model === catalog.nvidia.fast ? ok() : Response.json({ detail }, { status: 400 });
+  });
+  const item = say('ask nvidia how far away is the moon');
+  const reply = await execute(item, ctx);
+  assert.equal(reply.provider, 'nvidia');
+  assert.match(reply.detail, /Lightning/i);
+  assert.deepEqual(calls, [catalog.nvidia.model, catalog.nvidia.fast]);
+  assert.equal(ctx.settings.profiles.nvidia.model, catalog.nvidia.model);
+  detail = 'bad format';
+  await assert.rejects(execute(item, ctx), /400/);
+  assert.equal(calls.length, 3);
+});
+test('named chat retries a temporary 503 once on the same provider after cooldown', async (t) => {
+  const ctx = setup(t),
+    calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url);
+    return calls.length === 1 ? new Response('', { status: 503, headers: { 'retry-after': '1' } }) : ok();
+  });
+  const reply = await execute(say('ask gemini how far is Mars'), ctx);
+  assert.equal(reply.provider, 'gemini');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], calls[1]);
+});
+test('cancel stops a named chat during the server cooldown', async (t) => {
+  const ctx = setup(t);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response('', { status: 503 });
+  });
+  ctx.route = (label) => {
+    if (label.includes('retrying')) ctx.controller.abort();
+  };
+  await assert.rejects(execute(say('ask gemini explain Mars'), ctx), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});

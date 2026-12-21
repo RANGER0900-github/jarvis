@@ -1,5 +1,5 @@
 'use strict';
-const { catalog } = require('./models');
+const { catalog, askText } = require('./models');
 const { unwrap } = require('./workspace');
 
 // Private screen requests are routed separately and pinned to the reviewed
@@ -47,7 +47,7 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
     visited.add(group);
     const dest = target.name + (profile.base ? ' · ' + new URL(profile.base).hostname : '');
     const fast = automatic && settings.routingMode === 'fast' && target.fast && !code;
-    const activeModel = fast ? target.fast : profile.model;
+    let activeModel = fast ? target.fast : profile.model;
     const transfer = follow && (id !== prior.id || prior.transferred);
     if (transfer && (!prior.brief || target.agent)) continue;
     const outgoing = transfer
@@ -88,7 +88,7 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
                 ? 38000
                 : 90000
           : undefined;
-      const result = await models.ask(outgoing, {
+      const options = {
         provider: id,
         signal,
         context,
@@ -96,7 +96,9 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
         isolated: code || !!transfer,
         budget,
         fast,
-      });
+      };
+      const result = await askText(ctx, outgoing, options, automatic, review);
+      if (result.fallbackModel) activeModel = result.fallbackModel;
       if (!code && !review)
         models.thread = {
           id,
@@ -118,7 +120,7 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
       if (
         !automatic ||
         (target.agent && !e.beforeStart) ||
-        !(e.unavailable || [401, 403, 404, 408, 429].includes(e.status) || e.status >= 500)
+        !(e.degraded || e.unavailable || [401, 403, 404, 408, 429].includes(e.status) || e.status >= 500)
       )
         throw e;
       last = e;
