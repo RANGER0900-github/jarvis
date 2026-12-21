@@ -17,8 +17,8 @@ async function settle(q) {
   for (let i = 0; i < 5000 && q.busy; i++) await tick();
   assert.ok(!q.busy);
 }
-test('25,000 English and Roman Hinglish instructions preserve contact and query boundaries', () => {
-  for (let i = 0; i < 25000; i++) {
+test('100,000 English and Roman Hinglish instructions preserve contact and query boundaries', () => {
+  for (let i = 0; i < 100000; i++) {
     const person = 'Alex ' + i;
     const t =
       i % 2
@@ -33,7 +33,7 @@ test('25,000 English and Roman Hinglish instructions preserve contact and query 
     assert.doesNotMatch(steps.find((s) => s.tool === 'shop').data.query, /Alex|Discord/i);
   }
 });
-test('10,000 workflows and 100,000 ordered and parallel steps respect dependencies', async () => {
+test('100,000 workflows and 1,000,000 ordered and parallel steps respect dependencies', async () => {
   let count = 0,
     peak = 0;
   const q = new Scheduler({
@@ -46,7 +46,7 @@ test('10,000 workflows and 100,000 ordered and parallel steps respect dependenci
     },
   });
   const group = Array.from({ length: 5 }, (_, i) => 'set a timer for ' + (i + 1) + ' minutes').join(' then ');
-  for (let batch = 0; batch < 500; batch++) {
+  for (let batch = 0; batch < 5000; batch++) {
     for (let i = 0; i < 20; i++) q.submit(group + ' meanwhile ' + group);
     await settle(q);
     for (const j of q.list()) {
@@ -55,10 +55,10 @@ test('10,000 workflows and 100,000 ordered and parallel steps respect dependenci
       q.control({ op: 'delete', id: j.id });
     }
   }
-  assert.equal(count, 100000);
+  assert.equal(count, 1000000);
   assert.equal(peak, 8);
 });
-test('5,000 restricted requests, 5,000 interrupted deliveries, 10,000 stale answers', async () => {
+test('25,000 restricted requests, 25,000 interrupted deliveries, 50,000 stale answers', async () => {
   let calls = 0;
   const q = new Scheduler({
     settings: { ...settings, browser: false, downloads: false },
@@ -67,7 +67,7 @@ test('5,000 restricted requests, 5,000 interrupted deliveries, 10,000 stale answ
       return { text: 'Unexpected' };
     },
   });
-  for (let b = 0; b < 100; b++) {
+  for (let b = 0; b < 500; b++) {
     for (let i = 0; i < 50; i++) {
       const j = q.submit(i % 2 ? 'open chrome' : 'download https://example.com/report.pdf');
       const copy = build('Research a camera then send the link to Ana on Discord', settings);
@@ -91,11 +91,11 @@ test('5,000 restricted requests, 5,000 interrupted deliveries, 10,000 stale answ
   }
   assert.equal(calls, 0);
 });
-test('10,000 synthetic provider failures and 90 days of check-in activity', () => {
+test('50,000 synthetic provider failures and 365 days of check-in activity', () => {
   let now = +new Date(2026, 0, 1);
   const router = new Routing({ profiles: {} }, () => now),
     p = { id: 'mock', base: 'https://example.com' };
-  for (let i = 0; i < 10000; i++) {
+  for (let i = 0; i < 50000; i++) {
     router.record(p, 0, { status: i % 2 ? 503 : 429, delay: 1000 }, 50);
     assert.equal(router.remaining(p), 1000);
     now += 1001;
@@ -104,7 +104,7 @@ test('10,000 synthetic provider failures and 90 days of check-in activity', () =
   const settings = { proactive: true },
     buckets = new Map();
   const activeSince = now;
-  for (let n = 0; n < 90 * 1440; n++, now += 60000) {
+  for (let n = 0; n < 365 * 1440; n++, now += 60000) {
     const busy = n % 8 === 0;
     const check = suggest({ now, activeSince, settings, busy, idleSeconds: 0 });
     if (!check) continue;
@@ -112,7 +112,7 @@ test('10,000 synthetic provider failures and 90 days of check-in activity', () =
     remember(settings, check, undefined, now);
     buckets.set(check.day, 1 + (buckets.get(check.day) || 0));
   }
-  assert.ok(buckets.size >= 90);
+  assert.ok(buckets.size >= 365);
   assert.ok(Math.max(...buckets.values()) <= 3);
 });
 test('10,000 project memory retrievals stay scoped', (t) => {
@@ -131,4 +131,36 @@ test('10,000 project memory retrievals stay scoped', (t) => {
     assert.ok(result.includes(key));
     assert.doesNotMatch(result, i % 2 ? /Beta|private/ : /Alpha|private/);
   }
+});
+test('5,000 listings with inserted, changed and stale links', () => {
+  const { resolveListing } = require('../src/browser');
+  const page = { url: () => 'https://example.org/' };
+  for (let i = 0; i < 5000; i++) {
+    const entries = [{ label: 'Item ' + i, url: page.url() + i }];
+    const snapshot = { page, entries, url: page.url(), expires: 20 };
+    assert.equal(resolveListing(snapshot, page, [{ label: 'Ad' }, ...entries], 1, 10)[0].url, entries[0].url);
+    assert.throws(() => resolveListing(snapshot, page, [], 1, 10));
+    assert.throws(() => resolveListing(snapshot, page, entries, 1, 25));
+  }
+});
+test('10,000 compacted conversations retain the final decision and paired turns', () => {
+  const { pack } = require('../src/context'),
+    { summarize } = require('../src/library');
+  let before = 0,
+    after = 0;
+  for (let i = 0; i < 10000; i++) {
+    const turns = Array.from({ length: 100 }, (_, j) => ({
+      role: j % 2 ? 'assistant' : 'user',
+      content: j === 98 ? 'My budget is ' + i : 'Long test message ' + j + ' ' + 'x'.repeat(100),
+    }));
+    const summary = summarize('', turns),
+      { rest, removed } = pack(turns, 3000, 400);
+    assert.equal(removed.length % 2, 0);
+    assert.equal(rest.at(-2).content, turns.at(-2).content);
+    assert.ok(summary.includes('My budget is ' + i));
+    before += JSON.stringify(turns).length;
+    after += JSON.stringify(rest).length + summary.length;
+  }
+  console.log('Fixture characters', before, after);
+  assert.ok(after < before * 0.6);
 });

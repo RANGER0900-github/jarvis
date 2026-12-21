@@ -45,3 +45,7 @@ Budget history before requests. Recover a short local checkpoint with Continue. 
 ## 5.3.0 · Bounded Auto handoffs and model discovery
 
 Keep the working objective and latest constraint during eligible chat failovers. Discovered context lengths adjust history capacity.
+
+## 5.4.0 · Stable browser choices and page inspection
+
+List controls or read tables in a managed browser. Numbered links retain their original identity while the page changes.

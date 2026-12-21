@@ -161,6 +161,10 @@ function parseBrowser(input) {
     )
   )
     return page('read', 'Read page');
+  if (/^(?:read|extract|show)(?: me)? (?:the |this |page )?tables?(?: on this page)?$/.test(lower))
+    return page('tables', 'Read visible tables');
+  if (/^(?:show|list|read)(?: me)? (?:the |page )?(?:controls|buttons)(?: on this page)?$/.test(lower))
+    return page('controls', 'Inspect page controls');
   if (/^(?:list|read|show)(?: me)?(?: the)? links(?: on (?:this|the) page)?$/.test(lower))
     return page('links', 'Page links');
   if ((match = /^(?:open|follow)(?: the)? (?:link (?:number )?(.+)|(\w+) link)$/.exec(lower))) {
@@ -573,9 +577,72 @@ async function pageLinks(p) {
   return out;
 }
 
-async function controlPage(p, a) {
+function resolveListing(list, p, links, index, now = Date.now()) {
+  if (!index || !list) return links;
+  const previous = list.entries[index - 1];
+  if (
+    list.page !== p ||
+    list.url !== p.url() ||
+    now > list.expires ||
+    !previous ||
+    !links.some((x) => x.url === previous.url && x.label === previous.label)
+  )
+    throw Error('Those results changed. Say “list links” again.');
+  return list.entries;
+}
+async function controlPage(p, a, owner) {
+  if (['controls', 'tables'].includes(a.op)) {
+    const url = p.url();
+    const rows = await p.evaluate((op) => {
+      const visible = (el) =>
+        el.getClientRects().length &&
+        !el.closest('[hidden],[aria-hidden=true]') &&
+        getComputedStyle(el).visibility === 'visible';
+      const label = (el) =>
+        (el.innerText || el.getAttribute('aria-label') || el.title || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 160);
+      if (op === 'controls')
+        return Array.from(document.querySelectorAll('button,[role=button],select,summary'))
+          .filter(visible)
+          .slice(0, 40)
+          .map((el) =>
+            [
+              el.tagName.toLowerCase(),
+              el.getAttribute('aria-label') ||
+                el.title ||
+                (el.tagName === 'SELECT' ? 'Selection' : label(el)),
+              el.matches(':disabled,[aria-disabled=true]') ? 'disabled' : '',
+            ].map((s) => s.slice(0, 160)),
+          );
+      return Array.from(document.querySelectorAll('table tr'))
+        .filter(visible)
+        .slice(0, 50)
+        .map((row) => Array.from(row.cells).filter(visible).slice(0, 12).map(label))
+        .filter((row) => row.length);
+    }, a.op);
+    if (p.url() !== url || p !== (await owner.currentTab(owner.context.pages())))
+      return { verified: false, text: 'Page changed during inspection. Try again.' };
+    if (!rows.length) return { verified: false, text: 'No visible ' + a.op + ' here.' };
+    const detail = rows
+      .map((r) => r.join(' · '))
+      .join('\n')
+      .slice(0, 10000);
+    return {
+      verified: true,
+      evidence: 'visible DOM readback',
+      private: true,
+      text: clip(detail, 450),
+      detail,
+      rows,
+    };
+  }
   if (a.op === 'links') {
+    const url = p.url();
     const entries = (await pageLinks(p)).slice(0, 15);
+    if (url !== p.url()) throw Error('Page changed. List links again.');
+    owner.listing = { page: p, url, entries, expires: Date.now() + 90000 };
     if (!entries.length) return { text: 'There are no readable web links on this page.' };
     const lines = entries.map(({ label }, i) => i + 1 + '. ' + label);
     return { verified: true, text: clip(lines.slice(0, 5).join('. '), 500), detail: lines.join('\n') };
@@ -839,7 +906,10 @@ class Browser {
     const tabs = this.context?.pages() || [];
     const chosen = await this.currentTab(tabs);
     if (a.op === 'follow') {
-      const links = await pageLinks(chosen);
+      const origin = chosen?.url();
+      const live = await pageLinks(chosen);
+      if (!chosen || chosen.url() !== origin) throw Error('Page changed. List links again.');
+      const links = resolveListing(this.listing, chosen, live, a.index);
       const matches = a.index
         ? links.slice(a.index - 1, a.index)
         : links.filter((item) => item.label.toLowerCase() === a.label);
@@ -850,7 +920,7 @@ class Browser {
         confirm: 'Open a new tab at ' + new URL(link.url).hostname + '?',
         preview: link.label + '\n' + link.url,
       };
-      this.follows.set(prepared, { chosen, from: chosen.url(), to: link.url });
+      this.follows.set(prepared, { chosen, from: chosen.url(), to: link.url, expires: Date.now() + 90000 });
       return prepared;
     }
     if (!chosen) throw new Error('There is no Jarvis browser tab to close.');
@@ -871,6 +941,7 @@ class Browser {
       this.follows.delete(a);
       if (
         !target ||
+        Date.now() > target.expires ||
         target.chosen.isClosed() ||
         target.chosen.url() !== target.from ||
         target.chosen !== (await this.currentTab(this.context?.pages() || []))
@@ -1018,7 +1089,7 @@ class Browser {
         return a.op === 'next' ? result : { ...result, verified: ok && trackId(chosen) === id, target };
       }
       if (!WEB.test(current.url())) return { text: 'Open a webpage in the Jarvis browser first.' };
-      return await controlPage(current, a);
+      return await controlPage(current, a, this);
     } catch (error) {
       signal?.throwIfAborted();
       if (/closed|detached/i.test(error.message))
@@ -1030,4 +1101,4 @@ class Browser {
   }
 }
 
-module.exports = { Browser, parseBrowser };
+module.exports = { Browser, parseBrowser, resolveListing };

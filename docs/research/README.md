@@ -19,3 +19,15 @@ Estimate bytes before sending and reserve model headroom. At 50% discard duplica
 19 Hermes tests passed across context breakdown, stale tail, marker formatting, redaction and protected tool pairs. Reviewed upstream reports about compaction ordering (#156992), scrollback (#173365) and prepared summaries (#172204). Keep visible conversation and scheduler state independent of prompt pruning. OpenSky issues #367 and #370 motivated the review of stale microphone callbacks and suspension.
 
 Auto routing retains the original provider for relevant follow-ups when available. On chat failover the eligible destination gets a bounded brief with the objective, latest turn, constraints and conclusion. It cannot access the originating provider history through that request. Basic filters remove common identifiers and reject private intents. This is heuristic filtering. Agent invocations and raw screen material are excluded. Model inventory caches advertised context length and media modalities for the current runtime. An advertisement alone does not authorize media transfer.
+
+## [Browser Use](https://github.com/browser-use/browser-use/tree/68dd14f0b5203a086dac0f50acee6b3322e4bd7f) · MIT
+
+Inspected the 1.0.12 loop, compaction, checkpoint continuation and provider error handling at the 429 recovery commit. It caps obsolete screenshots, budgets retries per inference and separates terminal delivery. Jarvis instead uses narrowly scoped Playwright commands with explicit evidence and does not need to replay screenshot history. Keep a short list bound to the originating tab and verify link identity when results change. Never repeat committed effects on a network retry. Domain-policy issues #5815 and #5879 are reminders to keep public research fetches separate from trusted desktop commands.
+
+58 scripted upstream tests passed for compaction, messages and rate limits with the pinned direct dependencies and disposable browser configuration. One initial test failed when the test runner omitted the project's no-judge fixture. Restoring its normal fixture removed the extra judge request. No live provider or real authenticated browser was used.
+
+| Workflow | Useful upstream behavior | Jarvis specialization | Remaining difference |
+|---|---|---|---|
+| Voice control | OpenSky overlaps transcription and control checks | Roman Hinglish and separate wake grammar | No live screen sharing |
+| Long sessions | Hermes handles typed tool pairs, recovery and explicit elision | Local project summaries and a separate action journal | No full-session transcript archive |
+| Browser tasks | Browser Use handles broad Python-driven page interaction | Bounded link selection, YouTube and verified delivery | No arbitrary generated browser scripts |
