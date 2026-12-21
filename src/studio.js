@@ -41,7 +41,7 @@ function exportHTML(a) {
     script('ui/artifact.js')
   );
 }
-function exportCSV(a) {
+function tableOf(a) {
   let table = a.table;
   if (a.kind === 'sip') {
     const s = calculateSIP(a.params, a.bank);
@@ -56,7 +56,10 @@ function exportCSV(a) {
     ];
   }
   if (!table) throw Error('No table is available for this artifact.');
-  return '\uFEFF' + Papa.unparse(table, { escapeFormulae: true });
+  return table;
+}
+function exportCSV(a) {
+  return '\uFEFF' + Papa.unparse(tableOf(a), { escapeFormulae: true });
 }
 async function importGitHub(link) {
   const url = new URL(publicUrl(link));
@@ -183,6 +186,9 @@ class Studio {
     let bytes;
     if (format === 'html') bytes = exportHTML(a);
     else if (format === 'csv') bytes = exportCSV(a);
+    else if (format === 'pptx')
+      bytes = await require('./office').slides(a.kind === 'sip' ? { ...a, table: tableOf(a) } : a);
+    else if (format === 'xlsx') bytes = await require('./office').workbook(tableOf(a));
     else if (format === 'pdf') {
       const print = this.windowFor('artifact', {
         width: 1000,
@@ -279,7 +285,7 @@ class Studio {
         return;
       }
       if (!a || !match) throw Error('Reopen the latest version.');
-      if (!['restore', 'export', 'edit', 'refresh', 'adjust', 'folder', 'link'].includes(op))
+      if (!['compare', 'restore', 'export', 'edit', 'refresh', 'adjust', 'folder', 'link'].includes(op))
         throw Error('Unsupported artifact action.');
     }
     if (op === 'list') {
@@ -365,6 +371,11 @@ class Studio {
       case 'skillRemove':
         l.skill({ name: arg.name }, true);
         return;
+      case 'compare': {
+        const older = l.data(a.id).find((row) => row.version === arg.n);
+        if (!older) throw Error('Version no longer available.');
+        return require('./office').changes(older, a);
+      }
       case 'restore':
         return this.show(l.restore(arg.n));
       case 'adjust': {

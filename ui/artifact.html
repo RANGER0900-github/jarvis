@@ -17,13 +17,14 @@
       ><button id="code">Code</button><button id="refresh">Refresh</button>
       <select id="export" aria-label="Export artifact">
         <option value="">Export ↓</option>
-        <option value="pdf">PDF document</option>
+        <option value="pptx">PowerPoint slides</option><option value="xlsx">Excel workbook</option><option value="pdf">PDF document</option>
         <option value="html">Offline HTML</option>
         <option value="csv">CSV data</option>
       </select>
       <button id="full" aria-label="Maximize or restore">⛶</button
       ><button id="close" aria-label="Close">×</button>
     </header>
+    <dialog id="comparison"><h2>Version comparison</h2><div id="difference"></div><form method="dialog"><button>Close</button></form></dialog>
     <main>
       <article id="paper"></article>
       <pre hidden id="source"></pre>

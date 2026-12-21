@@ -5,6 +5,12 @@ function checkFile(file, ext, original) {
   const expected = Buffer.isBuffer(original) ? original : Buffer.from(original);
   if (!bytes.length || !bytes.equals(expected)) throw Error('The saved file differs from the original.');
   if (
+    ['pptx', 'xlsx'].includes(ext) &&
+    (!bytes.subarray(0, 2).equals(Buffer.from('PK')) ||
+      !bytes.includes(Buffer.from(ext === 'pptx' ? 'ppt/presentation.xml' : 'xl/workbook.xml')))
+  )
+    throw Error('Invalid Office export.');
+  if (
     ext === 'pdf' &&
     (bytes.subarray(0, 5).toString() !== '%PDF-' || !bytes.subarray(-2048).includes('%%EOF'))
   )

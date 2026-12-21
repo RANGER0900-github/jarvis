@@ -7,7 +7,7 @@ const { unwrap } = require('./workspace');
 const { research, webMedia, publicUrl, rates, deposits } = require('./research');
 const media = require('./media');
 const { calculateSIP } = require('../ui/finance');
-const formats = { pdf: 'pdf', html: 'html', csv: 'csv' };
+const formats = { xlsx: 'xlsx', pptx: 'pptx', pdf: 'pdf', html: 'html', csv: 'csv' };
 function identify(query, library) {
   const q = query
     .trim()
@@ -62,7 +62,14 @@ function identify(query, library) {
     )
   )
     return task('restore', 'Restoring previous version');
-  const format = q.match(/\b(pdf|html|csv)\b/i)?.[1].toLowerCase();
+  const requested = q
+    .match(/\b(pdf|html|csv|xlsx|pptx|powerpoint|excel|presentation|slide deck|spreadsheet)\b/i)?.[1]
+    .toLowerCase();
+  const format = ['powerpoint', 'presentation', 'slide deck'].includes(requested)
+    ? 'pptx'
+    : ['spreadsheet', 'excel'].includes(requested)
+      ? 'xlsx'
+      : requested;
   const link = q.match(/https:\/\/[^\s"<>]+/i)?.[0];
   const index = q
     .match(/\b(first|second|third|last|doosra|dusra|pehla|teesra|[1-9]\d?)\b/i)?.[0]
@@ -167,6 +174,8 @@ function identify(query, library) {
     /\b(?:create|build|design|draw|develop|make|generate|show|write|give me|draft|banao|bana do|dikhao|prepare|plan|interactive)\b/i.test(
       q,
     );
+  if (make && format === 'pptx') return task('report', 'Preparing a slide deck', { format });
+  if (make && format === 'xlsx') return task('chart', 'Preparing a workbook', { format });
   if (
     make &&
     /\b(?:app|mini.app|website|game|widget|tool|calculator|interactive demo|html preview|simulator)\b/i.test(

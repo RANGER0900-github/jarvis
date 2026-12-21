@@ -61,3 +61,7 @@ Enable repeated-sequence suggestions and check-ins to review reusable routines a
 ## 5.7.0 · Conversational feedback and progress updates
 
 Try “check in less often”, “kam bola karo”, “updates band karo” or “wahi continue karo”. Repeated unchanged status announcements are suppressed.
+
+## 5.8.0 · PowerPoint, Excel and artifact comparisons
+
+Export a table or SIP projection as Excel, create a PowerPoint briefing from a written report and compare saved versions before restoring them.

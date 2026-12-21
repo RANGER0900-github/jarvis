@@ -276,7 +276,9 @@ function build(raw, settings = {}) {
       continue;
     }
     const format = t
-      .match(/^(?:create|make|save|export|generate|build|turn)\b.*\b(pdf|html|csv)\b/i)?.[1]
+      .match(
+        /^(?:create|make|save|export|generate|build|turn)\b.*\b(pdf|html|csv|xlsx|pptx|powerpoint|excel)\b/i,
+      )?.[1]
       ?.toUpperCase();
     if (format && source !== undefined) {
       add('command', 'Export ' + format, { text: 'Export as ' + format, source });

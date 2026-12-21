@@ -317,7 +317,21 @@ function setupData() {
 }
 function versions(items) {
   if (!standalone)
-    $('versions').innerHTML = items.map((v) => '<option value="' + v + '">v' + v + '</option>').join('');
+    $('versions').innerHTML = items
+      .map((v, i) =>
+        i
+          ? '<option value="compare-' +
+            v +
+            '">Compare v' +
+            v +
+            '</option><option value="' +
+            v +
+            '">Restore v' +
+            v +
+            '</option>'
+          : '<option value="' + v + '">v' + v + '</option>',
+      )
+      .join('');
 }
 function render(data) {
   a = data.artifact;
@@ -390,6 +404,8 @@ function render(data) {
   $('refresh').hidden = !a.request || a.kind === 'choice';
   $('export').hidden = a.kind === 'choice';
   $('export').querySelector('[value="csv"]').disabled = !a.table && a.kind !== 'sip';
+  $('export').querySelector('[value="xlsx"]').disabled = !a.table && a.kind !== 'sip';
+  $('export').querySelector('[value="pptx"]').disabled = !a.table && !a.body && a.kind !== 'sip';
   $('versions').hidden = a.kind === 'choice';
   versions(data.versions);
   say('Saved · v' + a.version);
@@ -472,9 +488,34 @@ if (standalone) {
     chart?.resize();
   };
   $('versions').onchange = async (e) => {
-    const n = +e.target.value;
+    const selected = e.target.value;
+    const n = +selected.replace('compare-', '');
+    e.target.selectedIndex = 0;
     try {
       await flush();
+      if (selected.startsWith('compare-')) {
+        const rows = await send('compare', { n });
+        $('difference').innerHTML =
+          '<p>v' +
+          n +
+          ' → v' +
+          a.version +
+          '</p>' +
+          (rows
+            .map(
+              (r) =>
+                '<h3>' +
+                esc(r.key) +
+                '</h3><section><div>' +
+                esc(r.before) +
+                '</div><div>' +
+                esc(r.after) +
+                '</div></section>',
+            )
+            .join('') || 'No content changes.');
+        $('comparison').showModal();
+        return;
+      }
       await send('restore', { n });
     } catch (e) {
       error(e);

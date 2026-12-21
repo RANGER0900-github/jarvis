@@ -98,6 +98,12 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await w.waitForFunction(() => a.params.years === 15 && a.params.monthly === 10000);
       await shot(w, 'edit');
       const exp = path.join(profile, 'Workspace/projects/Default/studio/exports');
+      await w.selectOption('#versions', 'compare-2');
+      await w.waitForSelector('#comparison[open]');
+      assert.match(await w.innerText('#difference'), /7000/);
+      await w.click('#comparison button');
+      await ask('Export as Excel');
+      await ask('Export as PowerPoint');
       await ask('Ab iska PDF bana do');
       await ask('Export as HTML');
       await ask('Export as CSV');
@@ -107,6 +113,8 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
           fs.readdirSync(exp).find((x) => x.endsWith(ext)),
         );
       assert.equal(fs.readFileSync(artifact('.pdf')).subarray(0, 5).toString(), '%PDF-');
+      for (const ext of ['.xlsx', '.pptx'])
+        assert.equal(fs.readFileSync(artifact(ext)).subarray(0, 2).toString(), 'PK');
       assert.match(fs.readFileSync(artifact('.csv'), 'utf8'), /1800000\.00/);
       assert.match(fs.readFileSync(artifact('.html'), 'utf8'), /calculateSIP/);
       if (shots) {

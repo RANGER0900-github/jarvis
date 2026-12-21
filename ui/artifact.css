@@ -595,3 +595,8 @@ form button {
     height: 100%;
   }
 }
+#comparison { background:#111726;color:var(--text);border:1px solid var(--line);border-radius:20px;padding:24px;width:min(840px,86vw);max-height:78vh }
+#comparison::backdrop {background:#030619b0;backdrop-filter:blur(5px)}
+#difference section {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
+#difference section div {padding:15px;border-radius:12px;background:#281d2a;white-space:pre-wrap;overflow-wrap:anywhere}
+#difference section div+div {background:#123232}
