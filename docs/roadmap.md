@@ -49,3 +49,7 @@ Keep the working objective and latest constraint during eligible chat failovers.
 ## 5.4.0 · Stable browser choices and page inspection
 
 List controls or read tables in a managed browser. Numbered links retain their original identity while the page changes.
+
+## 5.5.0 · Constrained research plans and recovery records
+
+Deep research can select up to two additional evidence angles. Models choose from a read-only registry. Retry history and dependency checks protect execution.

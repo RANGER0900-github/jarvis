@@ -240,6 +240,20 @@ async function research(query, ctx, { canara = false, compare = false, deep = fa
       ),
     );
   }
+  if (deep && !canara && !compare && !explicit.length && ctx.settings.research !== false && ctx.confirm) {
+    const { strategy, prompts } = require('./strategy');
+    ctx.stage('Planning independent source checks');
+    const angles = await strategy(ctx, query);
+    const additional = [];
+    for (const angle of angles) {
+      ctx.signal.throwIfAborted();
+      enabled(ctx.settings, 'research');
+      ctx.stage('Checking ' + prompts[angle]);
+      const results = await discover(query + ' ' + prompts[angle], ctx, 4);
+      additional.push(...results.slice(0, 4));
+    }
+    fixed.splice(8, 0, ...additional);
+  }
   const urls = [...new Set(fixed)].slice(0, max);
   const sources = [];
   let count = 0,
@@ -286,4 +300,15 @@ async function webMedia(input, signal) {
   const { media, ...source } = extract(f.bytes.toString(), f.url);
   return { media, source };
 }
-module.exports = { publicUrl, publicFile, webMedia, extract, research, discover, parseBank, rates, deposits, links };
+module.exports = {
+  publicUrl,
+  publicFile,
+  webMedia,
+  extract,
+  research,
+  discover,
+  parseBank,
+  rates,
+  deposits,
+  links,
+};

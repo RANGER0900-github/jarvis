@@ -56,3 +56,23 @@ test('transfer briefs replace corrected limits, remove identifiers and reject pr
     { window: 4096, media: ['video'] },
   );
 });
+test('model-planned searches are constrained to known read-only angles', async () => {
+  const { validate, strategy } = require('../src/strategy');
+  for (const raw of [
+    '["send"]',
+    '["primary","primary"]',
+    '["__proto__"]',
+    '[{"tool":"send"}]',
+    '["https://example.com"]',
+  ])
+    assert.throws(() => validate(raw));
+  const ctx = {
+    signal: new AbortController().signal,
+    settings: { profiles: { gemini: {} }, provider: 'gemini' },
+    models: { ask: async () => ({ text: '["data","cost"]' }) },
+    confirm: async () => true,
+  };
+  assert.deepEqual(await strategy(ctx, 'power costs'), ['data', 'cost']);
+  ctx.confirm = async () => false;
+  assert.deepEqual(await strategy(ctx, 'power costs'), []);
+});

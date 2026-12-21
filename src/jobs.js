@@ -355,6 +355,11 @@ class Scheduler {
             !(e.unavailable || e.status >= 500 || /timed out|ECONNRESET|HTTP 50\d/.test(e.message))
           )
             throw e;
+          s.recoveries = [
+            ...(s.recoveries || []),
+            { at: this.now(), attempt: n, reason: e.status >= 500 ? 'server' : 'connection' },
+          ].slice(-4);
+          this.save(j);
           s.stage = 'Retrying · ' + (n + 1) + ' of 3';
           this.notify();
           await delay(500 * 2 ** (n - 1), undefined, { signal });

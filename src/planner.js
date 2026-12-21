@@ -346,6 +346,10 @@ function validate(steps) {
       s.id !== i ||
       !Object.hasOwn(registry, s.tool) ||
       !Array.isArray(s.deps) ||
+      new Set(s.deps).size !== s.deps.length ||
+      !s.data ||
+      typeof s.data !== 'object' ||
+      Array.isArray(s.data) ||
       s.deps.some((n) => !Number.isInteger(n) || n < 0 || n >= i)
     )
       throw Error('Invalid workflow dependency or tool.');
