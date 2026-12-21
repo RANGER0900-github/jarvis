@@ -107,3 +107,19 @@ test('progress uses live counts, avoids repeated status and respects feedback', 
   assert.equal(command('check in more often', 0, { frequency: 6 }).frequency, 6);
   assert.equal(require('../src/continuity').intent('wahi continue karo').when, 'last');
 });
+test('new desktop recovery records use the injected vault', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ctx-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lib = new Library(new Workspace(dir));
+  const turns = [
+    { role: 'user', content: 'unique marker' },
+    { role: 'assistant', content: 'Ok' },
+  ];
+  lib.vault = {
+    seal: (s) => Buffer.from(s).toString('base64'),
+    open: (s) => Buffer.from(s, 'base64').toString(),
+  };
+  checkpoint(lib, 'session', 'summary', turns);
+  assert.ok(!fs.readFileSync(path.join(lib.dir(), 'history.sqlite')).includes('unique marker'));
+  assert.deepEqual(checkpoint(lib, 'session', 'summary'), turns);
+});

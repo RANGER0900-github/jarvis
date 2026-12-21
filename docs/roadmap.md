@@ -65,3 +65,7 @@ Try “check in less often”, “kam bola karo”, “updates band karo” or �
 ## 5.8.0 · PowerPoint, Excel and artifact comparisons
 
 Export a table or SIP projection as Excel, create a PowerPoint briefing from a written report and compare saved versions before restoring them.
+
+## 5.9.0 · Recovery diagnostics and protected checkpoints
+
+System health reports journal integrity, recent error categories and process memory. Recent chat checkpoint payloads now use the Windows vault. Existing preferences are backed up before migration.

@@ -57,7 +57,7 @@ const root = app.getAppPath();
 const dataDir = app.getPath('userData');
 const filename = path.join(dataDir, 'preferences.json');
 const defaults = {
-  profileVersion: 5,
+  profileVersion: 6,
   language: 'english',
   cloudVoice: false,
   speaker: 'Charon',
@@ -290,11 +290,11 @@ function readSettings() {
       Array.isArray(parsed.profiles)
     )
       throw Error('Invalid settings');
-    if (!parsed.profileVersion) {
-      const backup = filename + '.before-5';
+    if (!parsed.profileVersion || parsed.profileVersion < 6) {
+      const backup = filename + '.before-6';
       if (!fs.existsSync(backup)) fs.copyFileSync(filename, backup, fs.constants.COPYFILE_EXCL);
     }
-    Object.assign(settings, parsed, { profileVersion: 5 });
+    Object.assign(settings, parsed, { profileVersion: 6 });
     delete settings.edition;
   } catch (e) {
     if (e.code !== 'ENOENT') {
@@ -950,7 +950,7 @@ function jobDone(j) {
             : completed.length + ' steps completed.') +
           ' ' +
           (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
-  if (failed && !problem?.need && problem?.error) lastIssue = health.category(problem.error);
+  if (failed && !problem?.need && problem?.error) recordIssue(problem.error);
   const clarification = problem?.need || problem?.tool === 'clarify';
   const entry = {
     title: clarification
@@ -1477,6 +1477,12 @@ function startJobs() {
 
 const health = require('./health');
 let lastIssue;
+const issues = [];
+function recordIssue(error) {
+  lastIssue = health.category(error);
+  issues.unshift({ at: Date.now(), description: lastIssue });
+  issues.length = Math.min(8, issues.length);
+}
 function diagnostics() {
   return health.report({
     p: settings,
@@ -1492,6 +1498,10 @@ function diagnostics() {
     utility,
     environment,
     latest: lastIssue,
+    issues,
+    memory: app.getAppMetrics().reduce((sum, process) => sum + process.memory.workingSetSize, 0),
+    checkpointError: models.checkpointError,
+    compressed: models.compressed.size,
   });
 }
 function chooseProject(id, label) {
@@ -1790,7 +1800,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   } catch (e) {
     if (signal.aborted) return;
     endProgress();
-    lastIssue = health.category(e);
+    recordIssue(e);
     logTask(task, 'failed');
     current = null;
     clearTimeout(ticker);
@@ -1834,6 +1844,8 @@ function selectProject(name, create) {
     history = [];
     browser.clearContext();
     learned = null;
+    lastIssue = undefined;
+    issues.length = 0;
     models.switchProject();
     publishJobs();
     sync();
@@ -2235,6 +2247,7 @@ function init() {
     });
   if (workspace) {
     library = models.library = new Library(workspace);
+    library.vault = vault;
     studio = new Studio({
       lib: library,
       models,

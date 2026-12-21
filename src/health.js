@@ -25,6 +25,10 @@ function report({
   utility,
   environment,
   latest,
+  issues: timeline = [],
+  memory,
+  checkpointError,
+  compressed,
 }) {
   const rows = [];
   const row = (label, note, issue = false) => rows.push({ label, note, issue });
@@ -109,6 +113,32 @@ function report({
     );
   }
   if (latest) row('Last issue', latest, true);
+  if (Number.isFinite(memory))
+    row('App memory', Math.round(memory / 1024) + ' MiB across processes · shared pages may overlap');
+  if (typeof compressed === 'number')
+    row(
+      'Conversation recovery',
+      checkpointError
+        ? 'A checkpoint could not be saved or read. Inspect storage and key access.'
+        : !p.summaries
+          ? 'Summaries disabled'
+          : compressed + ' compacted conversations this session',
+      !!checkpointError,
+    );
+  if (queue?.store?.db) {
+    let valid = false;
+    try {
+      valid = queue.store.db.prepare('PRAGMA quick_check(1)').get()?.quick_check === 'ok';
+    } catch {}
+    row(
+      'Journal integrity',
+      valid ? 'SQLite check passed' : 'Unable to verify journal. Preserve the database before recovery.',
+      !valid,
+    );
+  }
+  for (const event of timeline.slice(0, 5))
+    row('Recent · ' + new Date(event.at).toLocaleTimeString(), event.description);
+
   const issues = rows.filter((r) => r.issue);
   return {
     version: 1,

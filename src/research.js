@@ -1,6 +1,5 @@
 'use strict';
-const { parseHTML } = require('linkedom');
-const { Readability } = require('@mozilla/readability');
+const parseHTML = (html) => require('linkedom').parseHTML(html);
 const dns = require('node:dns/promises');
 const https = require('node:https');
 const ip = require('ipaddr.js');
@@ -137,7 +136,9 @@ function extract(html, url, query = '') {
     node.remove();
   let article;
   try {
-    article = new Readability(document.cloneNode(true), { maxElemsToParse: 30000 }).parse();
+    article = new (require('@mozilla/readability').Readability)(document.cloneNode(true), {
+      maxElemsToParse: 30000,
+    }).parse();
   } catch {}
   const text = clean(
     article?.textContent?.length > 350

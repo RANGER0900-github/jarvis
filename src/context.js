@@ -57,7 +57,9 @@ function checkpoint(lib, key, summary, turns) {
   if (!lib?.dir) return;
   const file = path.join(lib.dir(), 'history.sqlite');
   if (!summary && !fs.existsSync(file)) return;
-  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error('Invalid checkpoint path');
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (stat && (!stat.isFile() || stat.nlink !== 1 || stat.size > 32 * 1024 * 1024))
+    throw Error('Invalid checkpoint path');
   const db = new (require('node:sqlite').DatabaseSync)(file);
   try {
     db.exec(
@@ -76,7 +78,7 @@ function checkpoint(lib, key, summary, turns) {
         .prepare('SELECT summary,tail FROM snapshots WHERE scope=? ORDER BY id DESC LIMIT 1')
         .get(key);
       if (row?.summary !== summary) return;
-      const tail = JSON.parse(row.tail);
+      const tail = JSON.parse(row.tail.startsWith('vault:') ? lib.vault.open(row.tail.slice(6)) : row.tail);
       if (
         Array.isArray(tail) &&
         tail.length % 2 === 0 &&
@@ -88,12 +90,10 @@ function checkpoint(lib, key, summary, turns) {
         return tail;
       return;
     }
+    const data = JSON.stringify(turns.slice(-6));
+    const payload = lib.vault ? 'vault:' + lib.vault.seal(data) : data;
     db.exec('BEGIN IMMEDIATE');
-    db.prepare('INSERT INTO snapshots(scope,summary,tail) VALUES(?,?,?)').run(
-      key,
-      summary,
-      JSON.stringify(turns.slice(-6)),
-    );
+    db.prepare('INSERT INTO snapshots(scope,summary,tail) VALUES(?,?,?)').run(key, summary, payload);
     db.prepare(
       'DELETE FROM snapshots WHERE scope=? AND id NOT IN (SELECT id FROM snapshots WHERE scope=? ORDER BY id DESC LIMIT 3)',
     ).run(key, key);

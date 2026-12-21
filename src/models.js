@@ -316,6 +316,7 @@ class Models {
   switchProject() {
     this.chats.clear();
     this.compressed.clear();
+    this.checkpointError = false;
     this.generation++;
     this.thread = null;
     for (const p of Object.values(this.profiles)) if (p.session) p.session = '';

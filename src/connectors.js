@@ -1,5 +1,5 @@
 'use strict';
-const { parseHTML } = require('linkedom');
+const parseHTML = (html) => require('linkedom').parseHTML(html);
 const { publicUrl, publicFile, discover } = require('./research');
 const { wait } = require('./jobs');
 const { hasSecret } = require('./tasks');
