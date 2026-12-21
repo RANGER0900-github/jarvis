@@ -206,15 +206,17 @@ if (executablePath)
       t.mock.method(require('node:https'), 'get', (url, opts, cb) => {
         const { Readable } = require('node:stream'),
           { EventEmitter } = require('node:events');
+        const plain = url.pathname === '/coffee';
+        const prose = ('This article discusses the origins of ' + url.pathname + ' and farming. ').repeat(10);
         const data = Readable.from([
           Buffer.from(
-            '<html><head><title>Source</title></head><body><p>' +
-              ('This article discusses the origins of ' + url.pathname + ' and farming. ').repeat(10) +
-              '</p></body></html>',
+            plain
+              ? prose
+              : '<html><head><title>Source</title></head><body><p>' + prose + '</p></body></html>',
           ),
         ]);
         data.statusCode = 200;
-        data.headers = { 'content-type': 'text/html' };
+        data.headers = { 'content-type': plain ? 'Text/Plain; charset=UTF-8' : 'text/html' };
         queueMicrotask(() => cb(data));
         return new EventEmitter();
       });

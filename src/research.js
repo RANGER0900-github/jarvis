@@ -69,7 +69,7 @@ async function publicFile(input, signal, max = 3500000, hops = 4) {
   return {
     url: url.href,
     bytes: Buffer.concat(chunks),
-    type: (res.headers['content-type'] || '').split(';')[0],
+    type: (res.headers['content-type'] || '').split(';')[0].trim().toLowerCase(),
   };
 }
 function parseBank(document) {
@@ -104,7 +104,17 @@ function parseBank(document) {
   }
   return terms.length ? { terms, effective } : null;
 }
-function extract(html, url, query = '') {
+function extract(html, url, query = '', type = 'text/html') {
+  if (type === 'text/plain') {
+    return {
+      url,
+      title: new URL(url).hostname,
+      date: '',
+      checked: new Date().toISOString(),
+      excerpt: selectExcerpt(clean(html), query),
+      media: [],
+    };
+  }
   const { document } = parseHTML(html);
   const title = clean(document.title).slice(0, 160) || new URL(url).hostname;
   const date =
@@ -145,18 +155,7 @@ function extract(html, url, query = '') {
       ? article.textContent
       : document.body?.textContent || document.documentElement.textContent,
   );
-  const tokens = new Set(query.toLowerCase().match(/[a-z0-9]{4,}/g) || []);
-  const chunks = text.match(/.{1,480}(?:\s|$)/g) || [];
-  const scored = chunks
-    .slice(0, 250)
-    .map((s, i) => ({ s, i, score: [...tokens].filter((t) => s.toLowerCase().includes(t)).length }));
-  const excerpt = scored
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .sort((a, b) => a.i - b.i)
-    .map((x) => x.s)
-    .join('')
-    .trim();
+  const excerpt = selectExcerpt(text, query);
   return {
     url,
     title,
@@ -166,6 +165,20 @@ function extract(html, url, query = '') {
     bankInfo,
     media,
   };
+}
+function selectExcerpt(text, query) {
+  const tokens = new Set(query.toLowerCase().match(/[a-z0-9]{4,}/g) || []);
+  const chunks = text.match(/.{1,480}(?:\s|$)/g) || [];
+  const scored = chunks
+    .slice(0, 250)
+    .map((s, i) => ({ s, i, score: [...tokens].filter((t) => s.toLowerCase().includes(t)).length }));
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.s)
+    .join('')
+    .trim();
 }
 function links(html, base) {
   const { document } = parseHTML(html);
@@ -278,6 +291,7 @@ async function research(query, ctx, { canara = false, compare = false, deep = fa
               f.bytes.toString(),
               f.url,
               query + ' rates terms recurring interest deposits',
+              f.type,
             );
             if (
               data.excerpt.length >= 80 &&

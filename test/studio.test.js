@@ -174,3 +174,11 @@ test('skill imports require metadata and cannot add executable tool permissions'
   assert.throws(() => parseSkill('untrusted text', 'Local'));
   assert.throws(() => parseSkill('---\nname: ../bad\ndescription: A\n---\ncontent', 'Local'));
 });
+test('plain-text sources preserve RFC prose and markup without treating examples as links', () => {
+  const text = 'Reserved Top Level DNS Names\n'.repeat(6) + '<img src="https://example.org/never.png"> 2 < 3';
+  const source = extract(text, 'https://www.rfc-editor.org/rfc/rfc2606.txt', 'DNS', 'text/plain');
+  assert.equal(source.title, 'www.rfc-editor.org');
+  assert.ok(source.excerpt.includes('Reserved Top Level DNS Names'));
+  assert.ok(source.excerpt.includes('<img src='));
+  assert.deepEqual(source.media, []);
+});
