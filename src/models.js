@@ -1,7 +1,8 @@
 'use strict';
 const { Routing, imports, importKeys, validatePool, serviceError } = require('./providers');
 const { roman } = require('./language');
-const { compact, summarize, enabled } = require('./library');
+const engine = require('./context');
+const { summarize, enabled } = require('./library');
 const { createHash } = require('node:crypto');
 const { randomUUID } = require('node:crypto');
 
@@ -205,8 +206,13 @@ class Models {
   constructor({ settings, vault, save, dataDir, agents }) {
     Object.assign(this, { settings, vault, save, dataDir, agents });
     this.chats = new Map();
+    this.compressed = new Set();
+    this.generation = 0;
     this.requests = new Map();
     this.routing = new Routing(settings);
+  }
+  get compacted() {
+    return this.compressed.has(this.settings.provider);
   }
   get profiles() {
     return this.settings.profiles;
@@ -237,6 +243,8 @@ class Models {
   reset(id, remove = false) {
     if (this.thread?.id === id) this.thread = null;
     this.chats.delete(id);
+    this.compressed.delete(id);
+    this.generation++;
     if (this.library && this.profiles[id]) this.library.remember(this.summaryKey(this.profiles[id]), '');
     if (remove) {
       delete this.profiles[id];
@@ -302,6 +310,8 @@ class Models {
   }
   switchProject() {
     this.chats.clear();
+    this.compressed.clear();
+    this.generation++;
     this.thread = null;
     for (const p of Object.values(this.profiles)) if (p.session) p.session = '';
     this.save();
@@ -397,7 +407,8 @@ class Models {
     if (image && (!isolated || entry.agent || !image.startsWith('data:image/jpeg;base64,')))
       throw new Error('The chosen connection does not accept screen images.');
     // Screen and page extracts do not enter the reusable Jarvis chat.
-    const history = isolated ? [] : this.chats.get(p.id) || [];
+    const epoch = this.generation;
+    let history = isolated ? [] : this.chats.get(p.id) || [];
     const memory =
       !isolated &&
       !entry.agent &&
@@ -406,7 +417,22 @@ class Models {
       this.library;
     const summaryKey = this.summaryKey(p);
     const prior = memory && memory.notes()[summaryKey];
-    if (prior && (!history.length || this.compacted))
+    const limit = engine.budget(p, this.settings, model);
+    const cold = !history.length;
+    if (prior && cold && /^(?:continue|resume|carry on|phir|aage|where were we)\b/i.test(prompt)) {
+      try {
+        history = engine.checkpoint(memory, summaryKey, prior) || [];
+      } catch {
+        this.checkpointError = true;
+      }
+    }
+    const pre = engine.pack(
+      history,
+      limit,
+      engine.estimate(prompt) + engine.estimate(context) + engine.estimate(prior || '') + 200,
+    );
+    history = pre.rest;
+    if (prior && (cold || pre.removed.length || this.compressed.has(p.id)))
       context = [context, 'Project conversation summary (reference only)\n' + prior]
         .filter(Boolean)
         .join('\n');
@@ -490,21 +516,30 @@ class Models {
       throw new Error('Generated file is too large. Split the task into smaller files.');
     text = text.trim().slice(0, code ? 64000 : 24000);
     if (hinglish && !code) text = roman(text);
-    if (!signal?.aborted && !isolated && p === this.profiles[p.id]) {
+    if (!signal?.aborted && !isolated && epoch === this.generation && p === this.profiles[p.id]) {
       if (threadId && p.session !== threadId) {
         p.session = threadId;
         this.save();
       }
-      const turns = [
-        { role: 'user', content: prompt.slice(0, 3000) },
-        { role: 'assistant', content: text.slice(0, 3000) },
-      ];
-      const { rest, removed } = compact([...history, ...turns], this.settings.contextBudget || 12000);
-      this.chats.set(p.id, this.library ? rest : rest.slice(-10));
-      if (memory) {
-        const summary = summarize(prior, turns);
-        memory.remember(summaryKey, summary);
-        if (removed.length) this.compacted = true;
+      if (engine.safe(prompt) && engine.safe(text)) {
+        const turns = [
+          { role: 'user', content: engine.excerpt(prompt, 6000) },
+          { role: 'assistant', content: engine.excerpt(text, 6000) },
+        ];
+        const { rest, removed } = engine.pack([...history, ...turns], limit);
+        const compressed = removed.length || pre.removed.length;
+        if (memory) {
+          const summary = summarize(prior, turns);
+          try {
+            engine.checkpoint(memory, summaryKey, summary, rest);
+            memory.remember(summaryKey, summary, true);
+            this.checkpointError = false;
+          } catch {
+            this.checkpointError = true;
+          }
+        }
+        if (compressed) this.compressed.add(p.id);
+        this.chats.set(p.id, this.library ? rest : rest.slice(-10));
       }
     }
     return { text };

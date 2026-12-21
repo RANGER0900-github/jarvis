@@ -132,20 +132,8 @@ const clean = (text) =>
   String(text || '')
     .replace(/\s+/g, ' ')
     .trim();
-const cost = (m) => Math.ceil(Buffer.byteLength(m.content || '') / 3) + 6;
 function compact(messages, budget = 12000) {
-  // Local extractive summarization keeps confirmed decisions ahead of ordinary discussion.
-  const rest = messages.slice();
-  let tokens = messages.reduce((s, m) => s + cost(m), 0);
-  const removed = [];
-  if (tokens >= budget * 0.7)
-    while (rest.length > 2 && tokens > budget * 0.4) {
-      for (const m of rest.splice(0, 2)) {
-        removed.push(m);
-        tokens -= cost(m);
-      }
-    }
-  return { rest, removed };
+  return require('./context').pack(messages, budget);
 }
 function summarize(old, messages) {
   const lines = (old || '').split('\n').filter(Boolean);
@@ -153,6 +141,16 @@ function summarize(old, messages) {
     if (!content || hasSecret(content)) continue;
     const sentence = clean(content).slice(0, 240);
     if (!sentence) continue;
+    if (
+      role === 'user' &&
+      /^(?:(?:my |the |new )?budget|(?:actually,? )?(?:change|set|make|reduce|raise) (?:my |the )?budget)\b/i.test(
+        sentence,
+      ) &&
+      /\d/.test(sentence)
+    ) {
+      for (let i = lines.length - 1; i >= 0; i--)
+        if (/^User · (?:my |the |new )?budget\b/i.test(lines[i]) && /\d/.test(lines[i])) lines.splice(i, 1);
+    }
     lines.push((role === 'user' ? 'User · ' : 'Answer · ') + sentence);
   }
   const unique = [...new Set(lines)];
@@ -264,15 +262,17 @@ class Library {
   notes() {
     return read(this.file('summaries'), {});
   }
-  remember(key, value) {
+  remember(key, value, snapshot = false) {
     if (!/^[a-z][\w-]{0,55}$/.test(key) || ['constructor', 'prototype'].includes(key) || hasSecret(value))
       throw Error('Invalid summary or sensitive content.');
+    if (!snapshot) require('./context').checkpoint(this, key);
     const obj = this.notes();
     if (value) obj[key] = String(value).slice(0, 4300);
     else delete obj[key];
     write(this.file('summaries'), obj);
   }
   forget() {
+    require('./context').checkpoint(this);
     write(this.file('summaries'), {});
   }
   skills() {

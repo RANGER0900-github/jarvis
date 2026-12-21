@@ -37,3 +37,7 @@ Try “Find me a good laptop”, say “Gaming”, then answer the budget questi
 ## 5.1.0 · Voice endpoints and Windows action checks
 
 Adaptive local voice endpoints, continued speech, focused field and scroll readback, and activity colors in the panel.
+
+## 5.2.0 · Project-scoped context checkpoints
+
+Budget history before requests. Recover a short local checkpoint with Continue. Forget this conversation removes the project checkpoints.

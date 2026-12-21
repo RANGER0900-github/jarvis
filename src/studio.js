@@ -329,8 +329,7 @@ class Studio {
         return;
       case 'summary':
         l.remember(arg.key, arg.value);
-        this.models.chats.clear();
-        this.models.thread = null;
+        this.models.switchProject();
         return;
       case 'forget':
         l.forget();
