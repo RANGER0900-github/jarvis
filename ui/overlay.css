@@ -396,3 +396,15 @@ body.compact {
   color: #a4eeff;
   border-radius: 5px;
 }
+
+#pill[data-activity=research] { --accent-stage: #60eac9 }
+#pill[data-activity=executing] { --accent-stage: #90bbff }
+#pill[data-activity=thinking] { --accent-stage: #c6a4ff }
+#pill[data-activity=recovery], #pill[data-activity=question] { --accent-stage: #ffd098 }
+#pill[data-activity=done] { --accent-stage: #89ecb9 }
+#pill[data-activity] #stage { color: var(--accent-stage, #c4cee6) }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce) #pill[data-activity=research] #stage,
+  body:not(.reduce) #pill[data-activity=recovery] #stage {animation: stageGlow 1.8s ease-in-out alternate infinite}
+  @keyframes stageGlow {to {text-shadow: 0 0 12px var(--accent-stage)}}
+}

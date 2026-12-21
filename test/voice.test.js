@@ -374,3 +374,30 @@ test('continuous wake during speech stops playback before replaying only the cor
   assert.equal(stops, 1);
   assert.deepEqual(commands, ['set volume to ten percent']);
 });
+test('adaptive endpoint waits for final and joins resumed speech without a premature scroll', async (t) => {
+  const { voice, mic, commands } = harness(t);
+  await voice.start();
+  voice.arm();
+  const rec = voice.rec;
+  rec.emit({ partial: 'scroll down' });
+  mic(6, 0);
+  assert.equal(rec.finalizing, true);
+  assert.deepEqual(commands, []);
+  mic(2);
+  rec.emit({ text: 'scroll down' });
+  assert.deepEqual(commands, []);
+  rec.emit({ text: 'then pause' });
+  assert.deepEqual(commands, ['scroll down then pause']);
+});
+test('unfinished dictation cannot trigger the short command endpoint', async (t) => {
+  const { voice, mic, commands } = harness(t);
+  await voice.start();
+  voice.arm();
+  const rec = voice.rec;
+  rec.emit({ partial: 'type scroll down' });
+  mic(10, 0);
+  assert.ok(!rec.finalizing);
+  voice.cancel();
+  rec.emit({ text: 'type scroll down' });
+  assert.deepEqual(commands, []);
+});

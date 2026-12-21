@@ -270,6 +270,10 @@
       this.rec = null;
       this.recent = [];
       this.preRoll = [];
+      this.quietSamples = 0;
+      this.fastCandidate = '';
+      this.continued = false;
+      this.prefix = '';
       this.partial = '';
       this.sent = this.countdown = this.trailing = 0;
       this.finalizing = false;
@@ -306,8 +310,27 @@
       for (const sample of data) energy += sample * sample;
       const rms = Math.sqrt(energy / data.length);
       if (this.state === 'listening') {
+        // Only prepare short, closed local commands. A recognizer final is mandatory.
+        if (rms > Math.max(0.003, (this.floor || 0.001) * 3)) {
+          this.quietSamples = 0;
+          if (this.fastCandidate) this.continued = true;
+        } else {
+          this.floor = 0.95 * (this.floor || 0.001) + 0.05 * rms;
+          this.quietSamples += data.length;
+        }
         this.onLevel(Math.min(1, Math.sqrt(rms * 8)));
         this.rec.acceptWaveformFloat(data, RATE);
+        if (
+          !this.fastCandidate &&
+          !this.prefix &&
+          this.quietSamples >= RATE * ((this.floor || 0) > 0.0015 ? 0.48 : 0.32) &&
+          /^(?:scroll (?:down|up)|mute volume|unmute volume|pause music|resume music|stop speaking)$/i.test(
+            this.partial,
+          )
+        ) {
+          this.fastCandidate = this.partial;
+          this.rec.retrieveFinalResult();
+        }
         return;
       }
 
@@ -375,9 +398,19 @@
 
     transcript({ partial, text }) {
       const raw = partial ?? text ?? '';
-      const line = (this.hindi ? window.Hinglish.spoken(raw) : raw)
+      let line = (this.hindi ? window.Hinglish.spoken(raw) : raw)
         .trim()
         .replace(/^(?:hey )?jarvis\b\s*/i, '');
+      if (text != null && this.fastCandidate) {
+        this.fastCandidate = '';
+        if (this.continued) {
+          this.prefix = line;
+          this.continued = false;
+          this.quietSamples = 0;
+          return;
+        }
+      }
+      if (this.prefix && line) line = this.prefix + ' ' + line;
       if (line && line !== this.partial) {
         this.partial = line;
         this.onPartial(line);

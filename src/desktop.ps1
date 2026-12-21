@@ -320,6 +320,10 @@ function Get-Target([IntPtr]$window) {
     $runtimeId = $element.GetRuntimeId()
     if (-not $runtimeId) { Stop-Request 'Windows could not identify this control reliably.' }
     $identity = ($runtimeId -join ',') + ':' + $info.ProcessId + ':' + $info.Name
+    if ($req.op -eq 'type') {
+        $identity += ':' + ([Windows.Automation.AutomationElement]::FromHandle($window)).Current.Name
+        if ($valuePattern) { $identity += ':' + $valuePattern.Current.Value }
+    }
     $hash = [Security.Cryptography.SHA256]::Create()
     try { $target.token = [Convert]::ToBase64String($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))) }
     finally { $hash.Dispose() }
@@ -451,12 +455,16 @@ function Invoke-Request {
     }
     switch ($req.op) {
         'type' {
+            $field=[Windows.Automation.AutomationElement]::FocusedElement
+            $original=$null
+            $before=$null
+            if ($field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$original)) {$before=$original.Current.Value}
             if ([Desk]::TypeText($window,$req.value)) {
                 Start-Sleep -Milliseconds 140
                 $el=[Windows.Automation.AutomationElement]::FocusedElement
-                if ($el -and !$el.Current.IsPassword -and $el.Current.ProcessId -eq $target.owner -and [Desk]::GetForegroundWindow() -eq $window) {
+                if ($el -and $null -ne $before -and ($field.Equals($el)) -and !$el.Current.IsPassword -and $el.Current.ProcessId -eq $target.owner -and [Desk]::GetForegroundWindow() -eq $window) {
                     $pattern=$null
-                    if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $pattern.Current.Value.Contains($req.value)) {return @{text='Text present in the selected field.';verified=$true;evidence='field readback'}}
+                    if ($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $pattern.Current.Value -cne $before -and $pattern.Current.Value.Contains($req.value)) {return @{text='Text present in the selected field.';verified=$true;evidence='field readback'}}
                 }
                 return @{text='Text sent. Check the field.';uncertain=$true}
             }
@@ -465,9 +473,35 @@ function Invoke-Request {
             if ([Desk]::MouseAction($window,$target.x,$target.y,0)) { return @{text='Click sent. Check the result.';uncertain=$true} }
         }
         'scroll' {
+            $ownerId=0
+            $null=[Desk]::GetWindowThreadProcessId($window,[ref]$ownerId)
             $point = Get-Position
             $delta = if ($req.direction -eq 'up') {360} else {-360}
-            if ([Desk]::MouseAction($window,$point.X,$point.Y,$delta)) { return @{text='Scroll sent. Check the page.';uncertain=$true} }
+            $pattern=$null
+            try {
+                Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+                $el=[Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($point.X,$point.Y))
+                for($i=0;$el -and $i -lt 10;$i++) {
+                    if ($el.Current.ProcessId -ne $ownerId) {break}
+                    if ($el.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern)) {break}
+                    $el=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($el)
+                }
+                if($pattern){$start=$pattern.Current.VerticalScrollPercent}
+            } catch {$pattern=$null}
+            if ([Desk]::MouseAction($window,$point.X,$point.Y,$delta)) {
+                if($pattern -and $start -ge 0) {
+                    try {
+                        $stable=0
+                        foreach($ms in 120,180,230){
+                            Start-Sleep -Milliseconds $ms
+                            $end=$pattern.Current.VerticalScrollPercent
+                            if ([Desk]::GetForegroundWindow() -ne $window -or $el.Current.IsOffscreen) {break}
+                            if ($end -ge 0 -and ($start-$end)*$delta -gt 0){$stable++}else{$stable=0}
+                            if($stable -ge 2){return @{verified=$true;evidence='scroll position read twice';text='Scrolled '+$req.direction+'.'}}
+                        }
+                    } catch {}
+                }
+                return @{text='Scroll sent. Check the page.';uncertain=$true} }
             Stop-Request 'Place your pointer inside the active window first.'
         }
         'window' {

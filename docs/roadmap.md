@@ -33,3 +33,7 @@ Try “Find me a good laptop”, say “Gaming”, then answer the budget questi
 ![Reminder date and time in the assistant](calendar.png)
 
 ![Visual brief with local reference images](visual-brief.png)
+
+## 5.1.0 · Voice endpoints and Windows action checks
+
+Adaptive local voice endpoints, continued speech, focused field and scroll readback, and activity colors in the panel.

@@ -9,6 +9,18 @@ function render(view) {
   const motion = canAnimate && view.motion !== false;
   document.body.classList.toggle('reduce', !motion);
   $('pill').dataset.phase = phase;
+  $('pill').dataset.activity =
+    phase === 'working'
+      ? /retry|recover|reconnect|restor/i.test(title)
+        ? 'recovery'
+        : /search|research|sources|compar/i.test(title)
+          ? 'research'
+          : progress
+            ? 'executing'
+            : 'thinking'
+      : view.quick || view.projectChoice
+        ? 'question'
+        : phase;
   $('pill').classList.toggle('large', !!view.large);
   $('pill').classList.toggle('follow', !!view.follow);
   const progress = view.progress;
