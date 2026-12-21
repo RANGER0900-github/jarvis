@@ -2,7 +2,7 @@
 
 **[Jarvis 5.0.0 preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v5.0.0)** · [Try the new commands and see screenshots](docs/roadmap.md) · [Testing and limitations](docs/verification.md)
 
-The preview adds inline questions, guided planning, research corrections, local goals, optional activity awareness and voice interruption. Use the main assistant for all requests. Activity awareness only learns transitions between Calculator, File Explorer, Paint and Notepad. Automatic routines need Full access and a separate choice for each app pair. Check-ins and routine learning start off.
+The preview adds inline questions, guided planning, research corrections, local goals, optional activity awareness and voice interruption. Use the main assistant for all requests. Activity awareness only learns transitions between Calculator, File Explorer, Paint, Notepad, Clock, Windows Settings and Snipping Tool. Automatic routines need Full access and a separate choice for each app pair. Check-ins and routine learning start off.
 
 ## Stable release 4.4.0
 

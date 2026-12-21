@@ -434,7 +434,7 @@ function Invoke-Request {
         $quiet=([Desk]::SHQueryUserNotificationState([ref]$state) -ne 0 -or $state -in 1,2,3,4,6)
         if ($name -in 'teams','ms-teams','zoom','webex','discord','obs64','vlc','mpv','powerpnt') {$quiet=$true}
         if ($name -in $req.excluded) {$quiet=$true}
-        $apps=@{notepad='Notepad';mspaint='Paint';calculatorapp='Calculator';calculator='Calculator';calc='Calculator';explorer='File Explorer'}
+        $apps=@{notepad='Notepad';mspaint='Paint';calculatorapp='Calculator';calculator='Calculator';calc='Calculator';explorer='File Explorer';windowsalarms='Clock';systemsettings='Windows Settings';snippingtool='Snipping Tool'}
         $eligible=''
         if (!$quiet -and $apps.ContainsKey($name) -and $req.learn) {
             Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase

@@ -8,6 +8,7 @@ function suggest({
   settings: p,
   artifact,
   pattern,
+  learned,
   busy,
   idleSeconds,
   preview = false,
@@ -54,6 +55,19 @@ function suggest({
   const start = p.quietStart ?? 23,
     end = p.quietEnd ?? 8;
   if (!preview && (start > end ? h >= start || h < end : h >= start && h < end)) return;
+  if (!preview && learned?.project === p.project && learned && learned.expires > now) {
+    const lines = learned.lines.join(' → ');
+    return {
+      ...offer(
+        'routine',
+        'Save these repeated steps as a routine? ' + lines,
+        'Ye steps routine mein save karun? ' + lines,
+        hi ? 'Save karo' : 'Remember',
+        'rememberRoutine',
+      ),
+      learned,
+    };
+  }
   if (!preview && pattern?.mode === 'suggest' && pattern.expires > now) {
     return {
       ...offer(

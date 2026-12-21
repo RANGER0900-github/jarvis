@@ -139,7 +139,18 @@ function sequence(raw, language) {
     if (video && s.action.op === 'volume' && s.action.mode === 'set' && !/\bsystem\b/i.test(parts[i]))
       steps[i] = media('volume', 'Video volume', { percent: s.action.value });
   }
-  return { scope: 'sequence', title: 'Run ' + steps.length + ' steps', steps };
+  return {
+    scope: 'sequence',
+    lines: parts.map((line, i) =>
+      steps[i].action.kind === 'youtube' &&
+      steps[i].action.op === 'volume' &&
+      Number.isFinite(steps[i].action.percent)
+        ? 'set video volume to ' + steps[i].action.percent + ' percent'
+        : line,
+    ),
+    title: 'Run ' + steps.length + ' steps',
+    steps,
+  };
 }
 async function runSteps(item, ctx, run) {
   const steps = item.steps,

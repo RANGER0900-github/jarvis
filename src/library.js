@@ -254,6 +254,32 @@ class Library {
     }
     return file;
   }
+  learn(lines, now = Date.now()) {
+    if (!Array.isArray(lines) || lines.length < 2 || lines.some((x) => hasSecret(x) || /[\\/@]/.test(x)))
+      return;
+    const checks = require('./router').routine(lines);
+    if (checks.some((x) => x.action.kind === 'open')) return;
+    const hash = createHash('sha256').update(JSON.stringify(lines)).digest('hex');
+    const file = this.file('repetition');
+    const rows = read(file, []).filter((x) => now - x.at < 30 * 86400000);
+    const item = rows.find((x) => x.hash === hash);
+    if (item && now - item.at < 60000) return;
+    const count = (item?.count || 0) + 1;
+    write(file, [{ at: now, count, hash }, ...rows.filter((x) => x !== item)].slice(0, 32));
+    if (
+      count % 3 === 0 &&
+      !this.workspace.routines().some((r) => JSON.stringify(r.lines) === JSON.stringify(lines))
+    )
+      return {
+        name: 'My mix ' + parseInt(hash.slice(0, 4), 16),
+        lines,
+        project: this.workspace.active,
+        expires: now + 900000,
+      };
+  }
+  clearLearning() {
+    write(this.file('repetition'), []);
+  }
   patterns(next) {
     const file = this.file('habits');
     if (next) write(file, next);
@@ -280,9 +306,28 @@ class Library {
   }
   skill(item, remove = false) {
     const rows = this.skills().filter((s) => s.name !== item.name);
-    if (!remove) rows.push(item);
+    if (!remove) {
+      const previous = this.skills().find((s) => s.name === item.name);
+      const versions = previous
+        ? [previous, ...(previous.versions || [])].slice(0, 4).map(({ versions, ...s }) => s)
+        : [];
+      rows.push({ ...item, versions, failures: 0, successes: 0 });
+    }
     if (rows.length > 50) throw Error('Remove a skill before adding another.');
     write(this.file('skills'), rows);
+  }
+  skillOutcome(name, success) {
+    const rows = this.skills(),
+      row = rows.find((s) => s.name === name);
+    if (!row) return;
+    row.failures = success ? 0 : (row.failures || 0) + 1;
+    if (success) row.successes = (row.successes || 0) + 1;
+    write(this.file('skills'), rows);
+  }
+  restoreSkill(name) {
+    const row = this.skills().find((s) => s.name === name);
+    if (!row?.versions?.length) throw Error('No previous skill version.');
+    this.skill(row.versions[0]);
   }
   log(event) {
     const file = this.file('actions');

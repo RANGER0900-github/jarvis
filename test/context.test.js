@@ -76,3 +76,24 @@ test('model-planned searches are constrained to known read-only angles', async (
   ctx.confirm = async () => false;
   assert.deepEqual(await strategy(ctx, 'power costs'), []);
 });
+test('local learning suggests validated steps on the third success and skills roll back', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ctx-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lib = new Library(new Workspace(dir));
+  const lines = ['set volume to 20 percent', 'set a timer for five minutes'];
+  assert.equal(lib.learn(lines, 0), undefined);
+  assert.equal(lib.learn(lines, 65000), undefined);
+  assert.deepEqual(lib.learn(lines, 130000).lines, lines);
+  assert.equal(lib.workspace.routines().length, 0);
+  lib.skill({ name: 'audit', instructions: 'v1' });
+  lib.skill({ name: 'audit', instructions: 'v2' });
+  for (let i = 0; i < 3; i++) lib.skillOutcome('audit', false);
+  assert.equal(lib.skills()[0].failures, 3);
+  lib.restoreSkill('audit');
+  assert.equal(lib.skills()[0].instructions, 'v1');
+});
+test('learning preserves the player volume target', () => {
+  const seq = require('../src/tasks').sequence('play Yellow and set volume to 20 percent');
+  const result = require('../src/router').routine(seq.lines);
+  assert.deepEqual(result[1].action, seq.steps[1].action);
+});

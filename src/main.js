@@ -99,6 +99,7 @@ Object.assign(defaults, {
   summaries: true,
   updates: true,
   proactive: false,
+  learnSequences: false,
   personality: 'jarvis',
   noSir: false,
   shortReplies: false,
@@ -375,6 +376,7 @@ function applyAudio() {
 }
 function updatePrefs(input) {
   if (!settings.setup || input.setup !== undefined) throw Error('Complete the setup steps first.');
+  if (input.learnSequences === false) learned = null;
   if (input.awareness === false || input.desktop === false) environment = {};
   if (input.proactive === true && !settings.proactive) activeSince = Date.now();
   if (input.proactive === false && offer) {
@@ -1283,6 +1285,7 @@ async function sampleEnvironment() {
   }
 }
 
+let learned;
 function checkIn(preview = false) {
   if (!agent || exiting || locked || !settings.setup || (!preview && !settings.proactive)) return;
   if (!preview && quietNow()) return;
@@ -1305,6 +1308,7 @@ function checkIn(preview = false) {
     busy,
     idleSeconds,
     artifact: library?.active,
+    learned: settings.learnSequences && settings.projectTools ? learned : null,
     pattern: awareness.permitted(settings) ? patterns?.pending : null,
     preview,
   });
@@ -1367,6 +1371,24 @@ function takeOffer(id, index) {
     (library.active?.id !== item.artifactId || library.active.version !== item.version)
   ) {
     respondInPlace('The result changed. Open the version you want to export.');
+    return true;
+  }
+  if (item.action === 'rememberRoutine') {
+    try {
+      if (
+        !settings.learnSequences ||
+        !settings.projectTools ||
+        learned !== item.learned ||
+        learned.expires < Date.now()
+      )
+        throw Error('Routine expired.');
+      require('./router').routine(learned.lines, settings.language);
+      workspace.updateRoutine(learned);
+      respondInPlace('Saved. Say “Run routine ' + learned.name + '”. Edit it in Workspace.');
+      learned = null;
+    } catch (e) {
+      respondInPlace(e.message);
+    }
     return true;
   }
   if (item.pattern) {
@@ -1535,6 +1557,8 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   }
   if (!editing && /^delete (?:all )?learned habits[.!]?$/i.test(query) && patterns && settings.projectTools) {
     patterns.forget();
+    library.clearLearning();
+    learned = null;
     respondInPlace('Learned routines removed from this project.');
     return;
   }
@@ -1730,6 +1754,12 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         const a = library.save({ kind: 'guide', title: query.slice(0, 75), body: result.text });
         await studio.show(a, signal);
       }
+      if (item.scope === 'sequence' && !result.failed && settings.learnSequences && settings.projectTools) {
+        try {
+          const proposal = library.learn(item.lines);
+          if (proposal) learned = proposal;
+        } catch {}
+      }
       logTask(task, result.failed ? 'failed' : 'completed');
     }
     signal.throwIfAborted();
@@ -1809,6 +1839,7 @@ function selectProject(name, create) {
     settings.project = project;
     history = [];
     browser.clearContext();
+    learned = null;
     models.switchProject();
     publishJobs();
     sync();
@@ -2059,7 +2090,11 @@ async function handle(win, name, arg) {
       if (locked || !patterns || !settings.setup) throw Error('Unlock the assistant.');
       enabled(settings, 'projectTools');
       if (arg.project !== settings.project) throw Error('Project changed.');
-      if (arg.op === 'clear') patterns.forget();
+      if (arg.op === 'clear') {
+        patterns.forget();
+        library.clearLearning();
+        learned = null;
+      }
       if (arg.op === 'mode') {
         if (arg.mode === 'auto' && (!awareness.permitted(settings) || settings.access !== 'full'))
           throw Error('Enable awareness and Full access to automate this routine.');

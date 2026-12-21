@@ -1,6 +1,14 @@
 'use strict';
 const day = 86400000;
-const apps = ['Calculator', 'File Explorer', 'Paint', 'Notepad'];
+const apps = [
+  'Calculator',
+  'File Explorer',
+  'Paint',
+  'Notepad',
+  'Clock',
+  'Windows Settings',
+  'Snipping Tool',
+];
 const allowed = new Set(apps);
 function permitted(p) {
   return !!(p.awareness && p.desktop && p.projectTools && p.background !== false);

@@ -215,8 +215,13 @@
           .map((s) =>
             row(
               s.name,
-              s.description,
-              button('Use', 'example', 'Use skill ' + s.name + ' to ') +
+              s.description +
+                ' · ' +
+                (s.successes || 0) +
+                ' completions' +
+                (s.failures >= 3 ? ' · paused, reinstall to reset' : ''),
+              (s.versions?.length ? button('Restore previous', 'skillRestore', s.name) : '') +
+                button('Use', 'example', 'Use skill ' + s.name + ' to ') +
                 button('Remove', 'skillRemove', s.name),
             ),
           )
@@ -364,6 +369,7 @@
         return;
       }
       if (op === 'skillAdd') await api(op, { hash: value });
+      if (op === 'skillRestore') await api(op, { name: value });
       if (op === 'skillRemove') await api(op, { name: value });
       if (op === 'memo' || op === 'forgetMemo')
         await api('summary', { key: value, value: op === 'memo' ? $('summary-' + value).value : '' });

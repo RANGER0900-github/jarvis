@@ -22,6 +22,7 @@ function prefs(input, next) {
     'nights',
     'exportsEnabled',
     'adaptiveVoice',
+    'learnSequences',
     'captionsOnly',
   ])
     if (typeof input[k] === 'boolean') next[k] = input[k];

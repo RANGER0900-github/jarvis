@@ -360,6 +360,8 @@ class Studio {
         l.skill(this.review.item);
         this.review = null;
         return;
+      case 'skillRestore':
+        return l.restoreSkill(arg.name);
       case 'skillRemove':
         l.skill({ name: arg.name }, true);
         return;

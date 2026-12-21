@@ -53,3 +53,7 @@ List controls or read tables in a managed browser. Numbered links retain their o
 ## 5.5.0 · Constrained research plans and recovery records
 
 Deep research can select up to two additional evidence angles. Models choose from a read-only registry. Retry history and dependency checks protect execution.
+
+## 5.6.0 · Optional sequence learning and versioned skills
+
+Enable repeated-sequence suggestions and check-ins to review reusable routines after three successful runs. Restoring previous skill versions and pausing after three malformed outputs are supported.
