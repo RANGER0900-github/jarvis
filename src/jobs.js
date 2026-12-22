@@ -37,6 +37,7 @@ class Journal {
     return jobs;
   }
   save(j) {
+    j.checkpoint = require('./checkpoints').job(j);
     this.db.prepare('INSERT OR REPLACE INTO jobs VALUES (?,?)').run(j.id, this.vault.seal(JSON.stringify(j)));
   }
   remove(id) {
@@ -134,7 +135,12 @@ class Scheduler {
   }
   list() {
     return [...this.jobs.values()]
-      .filter((j) => j.project === (this.settings.project || 'Default') && !j.hidden)
+      .filter(
+        (j) =>
+          !!j.privateSession === !!this.private &&
+          j.project === (this.settings.project || 'Default') &&
+          !j.hidden,
+      )
       .sort((a, b) => b.created - a.created);
   }
   get busy() {
@@ -142,7 +148,7 @@ class Scheduler {
   }
   get(id) {
     const j = this.jobs.get(id);
-    if (!j || j.project !== (this.settings.project || 'Default'))
+    if (!j || !!this.private !== !!j.privateSession || j.project !== (this.settings.project || 'Default'))
       throw Error('Select a task in this project.');
     return j;
   }
@@ -166,7 +172,8 @@ class Scheduler {
     j.saved = !!opts.saved;
     j.follow = !!opts.follow;
     j.voice = !!opts.voice;
-    j.temporary = !this.store;
+    j.temporary = !this.store || !!this.private;
+    if (this.private) j.privateSession = true;
     this.jobs.set(j.id, j);
     this.save(j);
     this.pump();

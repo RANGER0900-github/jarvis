@@ -652,7 +652,10 @@ async function run(item, ctx, approve) {
       kind = 'report';
       title = skill.name;
     }
-    const memory = settings.useMemory ? ctx.workspace.context(q) : '';
+    const memory =
+      settings.useMemory && settings.shareMemory !== false && !ctx.workspace.private
+        ? ctx.workspace.context(q)
+        : '';
     if (memory) prompt += '\nReference notes:\n' + memory;
     const text = await generate(ctx, approve, prompt, kind, editing || item.op === 'skill' || !!memory);
     signal.throwIfAborted();

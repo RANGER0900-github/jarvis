@@ -1,0 +1,148 @@
+#recallTop {
+  margin: 16px 0;
+  justify-content: space-between;
+}
+#recallTop h3 {
+  margin: 0 0 5px;
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+#recallTop small,
+.memMeta,
+#memoryOptions p,
+#memoryDialog small {
+  font-size: 12px;
+  color: #aab4ce;
+}
+#memorySearchRow {
+  margin: 16px 0;
+}
+#memorySearchRow input {
+  flex: 1;
+}
+#memoryOptions .row {
+  flex-wrap: wrap;
+}
+#memoryOptions select {
+  width: auto;
+}
+#memories .memRow {
+  border: 1px solid #ffffff14;
+  border-radius: 15px;
+  background: #181b28;
+  padding: 14px;
+  margin: 10px 0;
+}
+.memMeta {
+  display: block;
+  margin: 4px 0;
+}
+.memActions {
+  display: flex;
+  gap: 13px;
+}
+.memActions .link {
+  font-size: 12px;
+  padding: 1px;
+}
+#memoryDialog {
+  max-width: min(490px, 90vw);
+  background: #191a28;
+  color: #f3f4ff;
+  padding: 26px;
+  border: 1px solid #464659;
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+}
+#memoryDialog::backdrop {
+  background: #030410b8;
+  backdrop-filter: blur(10px);
+}
+#memoryDialog .row {
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+#memoryDialog h2 {
+  font-size: 22px;
+}
+#memoryDetail p {
+  line-height: 1.6;
+  color: #c7cce3;
+}
+#memoryNotice:not([hidden]) {
+  position: fixed;
+  z-index: 35;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(700px, 88vw);
+  border: 1px solid #766ec6;
+  background: #1b1d31;
+  box-shadow: 0 14px 40px #02051888;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font-size: 14px;
+}
+#memoryNotice div {
+  flex: 1;
+  min-width: 0;
+}
+#memoryNotice small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #bac2db;
+  margin-top: 3px;
+}
+.privateMark::after {
+  content: ' · Private';
+  color: #90e5df;
+}
+#memorySearchRow {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+#memorySearchRow #memoryFind,
+#memoryDialog input,
+#memoryDialog select,
+#memoryOptions select {
+  background: #131521;
+  border: 1px solid #363951;
+  color: #e7e8fc;
+  padding: 11px 15px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+}
+#memorySearchRow #memoryFind:focus {
+  border-color: #b0a8ff;
+  outline: none;
+}
+#memoryDialog input {
+  width: 100%;
+}
+#memoryOptions .row {
+  display: flex;
+  gap: 14px;
+  margin: 9px 0;
+}
+#memoryOptions label {
+  font-size: 13px;
+}
+#memoryOptions select {
+  margin-left: 10px;
+}
+.memRow > .scope {
+  align-self: flex-start;
+}
+#memoryNotice small {
+  max-width: 360px;
+}
+#privateIndicator {
+  color: #97e8e1;
+}

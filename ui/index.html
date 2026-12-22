@@ -5,7 +5,7 @@
 <title>Jarvis</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">
 <script defer src="orb.js"></script><link rel="stylesheet" href="setup.css"><script defer src="setup.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script><script defer src="hub.js"></script><link rel="stylesheet" href="hub.css">
-<link rel="stylesheet" href="conversation.css"><script defer src="conversation.js"></script><link rel="stylesheet" href="mcp.css"><script defer src="mcp.js"></script></head>
+<link rel="stylesheet" href="conversation.css"><script defer src="conversation.js"></script><link rel="stylesheet" href="mcp.css"><script defer src="mcp.js"></script><link rel="stylesheet" href="memory.css"><script defer src="memory.js"></script></head>
 <body>
 <header>
   <div class="brand"><img src="/assets/jarvis.svg" width="32" alt="">Jarvis</div>
@@ -44,7 +44,7 @@
       <button id="auto" class="chip" aria-pressed="false" title="Route requests between configured models"><i data-i="Sparkles"></i>Auto</button>
       <button class="chip" id="permissions"><i data-i="ShieldCheck"></i><span>Ask first</span></button>
       <div id="switcher" hidden></div></div>
-      <div class="controlCluster"><button class="chip" id="studio"><i data-i="Layers"></i>Studio</button><button id="lang" class="chip" title="Switch spoken language">English</button>
+      <div class="controlCluster"><button class="chip" id="privateIndicator" hidden>Private</button><button class="chip" id="studio"><i data-i="Layers"></i>Studio</button><button id="lang" class="chip" title="Switch spoken language">English</button>
       <button id="status"><b class="dot"></b><span>Microphone off</span></button></div>
     </div>
     <div class="sky">
@@ -106,14 +106,22 @@
         </form>
       </div>
       <div id="memPane">
-        <div class="card options" id="useMemory"></div>
+        <div id="recallTop" class="row"><div><h3>Personal memory</h3><small id="memoryCount"></small></div><button class="chip" id="privateMode">Private session</button></div>
+<div id="memoryTools">
+<div class="card options" id="useMemory"></div>
+<details id="memoryOptions" class="integration"><summary><i data-i="SlidersHorizontal"></i>Learning, privacy &amp; backups</summary>
+<div class="card options" id="learning"></div>
+<div class="row"><label>Chat retention <select id="memoryDays"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">365 days</option></select></label>
+<button id="semantic" class="secondary"></button><button id="backup" class="link">Back up</button><button id="importMem" class="link">Restore</button></div>
+<p id="semanticStatus"></p></details>
+<div class="row" id="memorySearchRow"><input id="memoryFind" type="search" placeholder="Search memories in English or Hinglish" aria-label="Search memories"><button id="memoryPrev" class="chip" aria-label="Previous memories"><i data-i="ChevronLeft"></i></button><button id="memoryNext" class="chip" aria-label="Next memories"><i data-i="ChevronRight"></i></button><button id="bulkForget" class="link">Forget page</button></div>
         <form class="inlineForm" id="addMemory">
           <select id="scope" aria-label="Memory scope"><option value="project">Project</option><option value="preference">Preference</option><option value="global">Global</option></select>
           <input required id="memoryText" class="field" maxlength="600" placeholder="Remember a detail, such as the project's tech stack">
           <button class="primary" id="storeMemory">Remember</button>
         </form>
         <label class="check"><input type="checkbox" id="localMemory"> Keep this memory on this PC only</label>
-        <div id="memories"></div>
+        <div id="memories"></div></div>
       </div>
       <div id="filesPane" hidden>
         <div class="row"><small>10 previous saves kept locally per file.</small><button id="historyFile" class="link">Version history</button><button id="newFile" class="link">New file</button></div>
@@ -187,7 +195,7 @@
     <label>Model calls per job<input name="calls" type="number" min="1" max="100" required></label>
     <label>Estimated tokens per job<input name="tokens" type="number" min="1000" max="500000" required></label>
     <button class="primary">Save preferences</button></div></form></details>
-      <p class="fine">Jarvis 6.4.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+      <p class="fine">Jarvis 7.0.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
     </div>
   </section>
 </main>
@@ -195,5 +203,6 @@
 <header><img src="brand-mcp.png" alt="MCP" width="28"><div id="mcpNav"></div><button id="mcpClose" aria-label="Close MCP integrations"><i data-i="X"></i></button></header><section id="mcpBody"></section><div role="status" id="mcpMsg"></div></dialog>
 <dialog id="hub"><div class="hubTitle"><img src="/assets/jarvis.svg" alt="" width="29"><b>Jarvis Studio</b><small id="hubProject"></small><button id="dismiss" aria-label="Close Studio"><i data-i="X"></i></button></div>
 <div id="hubTabs"></div><div id="hubContent"></div><div id="hubMessage" role="status"></div></dialog>
+<div id="memoryNotice" role="status" hidden></div><dialog id="memoryDialog"><h2 id="memoryTitle"></h2><div id="memoryDetail"></div><div class="row"><button id="memoryDismiss" class="secondary">Close</button><button id="memoryConfirm" class="primary">Continue</button></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

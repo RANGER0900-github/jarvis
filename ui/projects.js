@@ -34,13 +34,22 @@ function paintWorkspace(data) {
     clearFile();
     clearMemory();
   }
+  paintMemory(data, projectState);
   projectState = data;
   $('routineList').innerHTML = (data.routines || [])
     .map(
       (r, i) =>
         '<div class="card savedRoutine"><div class="row"><strong>' +
         safe(r.name) +
-        '</strong><button class="link" data-start="' +
+        '</strong><button class="link" data-toggle-routine="' +
+        i +
+        '">' +
+        (r.enabled === false ? 'Enable' : 'Disable') +
+        '</button>' +
+        (r.versions?.length
+          ? '<button class="link" data-rollback="' + i + '">Previous version</button>'
+          : '') +
+        '<button class="link" data-start="' +
         i +
         '">Run</button><button class="link" data-revise="' +
         i +
@@ -68,6 +77,7 @@ function paintWorkspace(data) {
             (e.localOnly ? ' · Local' : '') +
             '</span><span>' +
             safe(e.text) +
+            memoryMeta(e, i, data.memoryInfo) +
             '</span><button class="link" data-edit="' +
             i +
             '">Edit</button><button data-remove="' +
@@ -138,7 +148,7 @@ $('project').onchange = inWorkspace('change', async () => {
 });
 $('useMemory').onchange = inWorkspace('change', async (e) => {
   await call('prefs', { useMemory: e.target.checked });
-  $('useMemory').innerHTML = option('useMemory', snapshot.prefs.useMemory);
+  await loadWorkspace();
 });
 $('addMemory').onsubmit = inWorkspace('submit', async () => {
   paintWorkspace(
@@ -147,6 +157,7 @@ $('addMemory').onsubmit = inWorkspace('submit', async () => {
       text: $('memoryText').value,
       id: editingMemory,
       localOnly: $('localMemory').checked,
+      revision: projectState.memories.find((e) => e.id === editingMemory)?.revision,
     }),
   );
   clearMemory();
@@ -158,6 +169,23 @@ $('workspace').addEventListener('click', async (event) => {
   const { id, dataset: d } = b;
   try {
     if (id === 'routineTab') return chooseTab(false, true);
+    if (d.toggleRoutine !== undefined) {
+      paintWorkspace(
+        await work('toggleRoutine', {
+          name: projectState.routines[d.toggleRoutine].name,
+          project: projectState.active,
+        }),
+      );
+      return;
+    }
+    if (d.rollback !== undefined) {
+      const r = projectState.routines[d.rollback];
+      $('routineName').value = r.name;
+      $('instructions').value = r.versions[0].join('\n');
+      $('instructions').focus();
+      msg('Review the earlier version and save to restore it.');
+      return;
+    }
     const saved = projectState?.routines?.[d.start ?? d.revise ?? d.erase];
     if (saved) {
       if (d.start !== undefined) return await call('request', 'run routine ' + saved.name);
@@ -208,7 +236,9 @@ $('workspace').addEventListener('click', async (event) => {
         $('memoryText').focus();
         $('storeMemory').textContent = 'Save edit';
       } else if (confirm('Remove this ' + scopes[e.scope].toLowerCase() + ' memory?')) {
-        paintWorkspace(await work('memory', { id: e.id, scope: e.scope, remove: true }));
+        paintWorkspace(
+          await work('memory', { id: e.id, scope: e.scope, revision: e.revision, remove: true }),
+        );
         clearMemory();
       }
     }

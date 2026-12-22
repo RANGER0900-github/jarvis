@@ -32,7 +32,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          [[ $VERSION =~ ^[456]\.[0-9]+\.[0-9]+$ && $RUN_ID =~ ^[0-9]+$ ]]
+          [[ $VERSION =~ ^[4567]\.[0-9]+\.[0-9]+$ && $RUN_ID =~ ^[0-9]+$ ]]
           tag=v$VERSION
           sha=$(git rev-parse "$tag^{commit}")
           git merge-base --is-ancestor "$sha" HEAD
@@ -41,6 +41,7 @@ jobs:
           gh run download "$RUN_ID" --name Jarvis-Windows-x64 --dir bundle
           cd bundle
           files=("Jarvis-Setup-$VERSION-x64.exe" "Jarvis-$VERSION-Windows-x64.zip" "Jarvis-$VERSION-Source.zip" Charon-Hinglish.wav Jarvis-4.0-Preview.mp4)
+          if [[ $VERSION == 7.* ]]; then files+=(Jarvis-7.0-Memory.mp4); fi
           for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
           diff <(sha256sum "${files[@]}" | sort) <(tr -d '\r' < SHA256SUMS.txt | sort)
           gh release upload "$tag" --clobber "${files[@]}" SHA256SUMS.txt

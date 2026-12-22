@@ -37,15 +37,19 @@ function inspectPE(filename, archive) {
 async function verify() {
   assert(fs.existsSync(installer), `Missing ${installer}. Run npm run dist first.`);
   // The full Windows 7-Zip distribution supports reading NSIS directly.
-  const windows7z = process.platform === 'win32' && process.env.ProgramFiles
-    ? path.join(process.env.ProgramFiles, '7-Zip', '7z.exe')
-    : null;
+  const windows7z =
+    process.platform === 'win32' && process.env.ProgramFiles
+      ? path.join(process.env.ProgramFiles, '7-Zip', '7z.exe')
+      : null;
   const archiver = windows7z && fs.existsSync(windows7z) ? windows7z : await getPath7za();
   const temp = fs.mkdtempSync(path.join(dist, 'verify-'));
   try {
     // Both paths are literal arguments passed directly to 7-Zip, without a shell.
     execFileSync(archiver, ['e', installer, '-o' + temp, path.join('$PLUGINSDIR', 'app-64.7z')]);
-    assert(fs.existsSync(path.join(temp, 'app-64.7z')), 'NSIS payload missing. Check the installer and 7-Zip NSIS support.');
+    assert(
+      fs.existsSync(path.join(temp, 'app-64.7z')),
+      'NSIS payload missing. Check the installer and 7-Zip NSIS support.',
+    );
     execFileSync(archiver, ['x', path.join(temp, 'app-64.7z'), '-o' + temp]);
     const executable = path.join(temp, 'Jarvis.exe');
     const archive = path.join(temp, 'resources', 'app.asar');
@@ -57,6 +61,10 @@ async function verify() {
     assert.equal(JSON.parse(asar.extractFile(archive, 'package.json')).version, version);
     for (const file of [
       'src/main.js',
+      'src/memory.js',
+      'src/semantic.js',
+      'ui/memory.js',
+      'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
       'src/mcp.js',
       'ui/mcp.js',
       'ui/mcp.css',

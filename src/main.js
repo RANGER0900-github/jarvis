@@ -67,6 +67,9 @@ const defaults = {
   ttsModel: engines[0],
   auto: false,
   useMemory: false,
+  autoRemember: true,
+  shareMemory: false,
+  semanticMemory: false,
   conversation: false,
   interrupt: false,
   quietMedia: true,
@@ -334,6 +337,7 @@ function panelView() {
 }
 function sync() {
   const { profiles, tavilyKey, discordKey, contacts, beforeFull, wizard, ...prefs } = settings;
+  prefs.privateSession = !!workspace?.private;
   prefs.hasTavily = !!tavilyKey;
   send(main, 'sync', {
     prefs,
@@ -408,7 +412,17 @@ function updatePrefs(input) {
   if (Object.hasOwn(styles, input.tone)) next.tone = input.tone;
   if (typeof input.direction === 'string') next.direction = roman(input.direction).slice(0, 200);
   if (typeof input.effect === 'number') next.effect = Math.min(1, Math.max(0, input.effect));
-  for (const key of ['cloudVoice', 'auto', 'useMemory', 'conversation', 'interrupt', 'quietMedia', 'concise'])
+  for (const key of [
+    'cloudVoice',
+    'shareMemory',
+    'autoRemember',
+    'auto',
+    'useMemory',
+    'conversation',
+    'interrupt',
+    'quietMedia',
+    'concise',
+  ])
     if (typeof input[key] === 'boolean') next[key] = input[key];
   if (['quick', 'deep'].includes(input.researchMode)) next.researchMode = input.researchMode;
   for (const key of ['imageModel', 'videoModel'])
@@ -423,7 +437,9 @@ function updatePrefs(input) {
   if (next.auto && next.provider === 'offline') next.provider = 'gemini';
   if (
     (current || agent?.queue.busy) &&
-    ['auto', 'language', 'useMemory', 'routingMode'].some((k) => settings[k] !== next[k])
+    ['auto', 'shareMemory', 'summaries', 'autoRemember', 'language', 'useMemory', 'routingMode'].some(
+      (k) => settings[k] !== next[k],
+    )
   )
     throw new Error('Cancel the current request first.');
   if (
@@ -460,6 +476,10 @@ function updatePrefs(input) {
   if (!next.speaks && view.phase === 'speaking') {
     followPending = false;
     finish();
+  }
+  if (['useMemory', 'shareMemory', 'summaries'].some((k) => settings[k] !== next[k])) {
+    models.switchProject();
+    for (const p of Object.values(next.profiles)) if (p.session) p.session = '';
   }
   save(next);
   Object.assign(settings, next);
@@ -615,6 +635,7 @@ function setAccess(input) {
     if (['running', 'queued'].includes(j.status)) agent.queue.stop(j, 'paused');
   cancel();
   access(settings, input);
+  workspace?.memory?.restart();
   void mcp?.close();
   if (!settings.browser) browser.clearContext();
   if (!settings.projectTools) {
@@ -832,6 +853,7 @@ function present({
   failed = false,
   allowCloud = false,
   preview = false,
+  noHistory = false,
   tone,
   silent = false,
   invitation,
@@ -864,7 +886,7 @@ function present({
   const script = sentences.join(' ');
   text = text.replace(/<(?:laugh|sigh|short pause)>/gi, ' ');
   const entry = { title, query, text, detail, failed, time: Date.now(), invitation, quick, projectChoice };
-  if (!preview && !invitation) history.unshift(entry);
+  if (!preview && !noHistory && !invitation && !workspace?.private) history.unshift(entry);
   history.length = Math.min(history.length, 50);
   sync();
   if (!silent && (settings.speaks || preview) && (audioReady || windows) && sentences.length) {
@@ -939,6 +961,29 @@ function jobDone(j) {
   if (exiting || locked || settings.project !== j.project) return;
   const failed = j.status !== 'completed';
   const completed = j.steps.filter((s) => s.status === 'completed');
+  if (
+    !failed &&
+    !workspace?.private &&
+    settings.projectTools &&
+    settings.autoRemember &&
+    settings.useMemory &&
+    workspace?.memory
+  ) {
+    try {
+      const tools = completed
+        .map((s) => (s.tool === 'command' ? s.data.scope || 'command' : s.tool))
+        .filter((t) => /^[a-z]{2,20}$/i.test(t));
+      const refs = completed.map((s) => s.output?.artifactId).filter(Boolean);
+      workspace.memory.save({
+        scope: 'project',
+        text: 'Completed ' + tools.join(' → ') + (refs.length ? ' · artifact ' + refs[0] : ''),
+        category: 'episode',
+        localOnly: true,
+        source: 'task',
+        expires: Date.now() + 90 * 86400000,
+      });
+    } catch {}
+  }
   const problem =
     j.steps.find((s) => s.need && s.status === 'waiting') ||
     j.steps.find((s) => s.error && s.status !== 'completed');
@@ -1010,7 +1055,7 @@ function jobDone(j) {
     }
     present({ ...entry, silent: settings.quietMedia && j.steps.some((s) => /youtube/i.test(s.title)) });
   } else {
-    history.unshift({ ...entry, time: Date.now() });
+    if (!workspace?.private) history.unshift({ ...entry, time: Date.now() });
     history.length = Math.min(50, history.length);
     sync();
   }
@@ -1231,6 +1276,7 @@ function quietNow() {
   return awareness.quiet(settings, awareness.permitted(settings) ? environment : null);
 }
 async function sampleEnvironment() {
+  if (workspace?.private) return;
   if (
     !windows ||
     locked ||
@@ -1285,6 +1331,7 @@ async function sampleEnvironment() {
 
 let learned;
 function checkIn(preview = false) {
+  if (workspace?.private) return;
   if (!agent || exiting || locked || !settings.setup || (!preview && !settings.proactive)) return;
   if (!preview && quietNow()) return;
   const idleSeconds = powerMonitor.getSystemIdleTime();
@@ -1305,6 +1352,15 @@ function checkIn(preview = false) {
     activeSince,
     busy,
     idleSeconds,
+    unfinished:
+      settings.projectTools &&
+      settings.useMemory &&
+      workspace?.memory
+        ?.all()
+        .some(
+          (e) =>
+            e.category === 'goal' && !e.pending && /^Goal · /.test(e.text) && Date.now() - e.at > 3600000,
+        ),
     artifact: library?.active,
     learned: settings.learnSequences && settings.projectTools ? learned : null,
     pattern: awareness.permitted(settings) ? patterns?.pending : null,
@@ -1371,6 +1427,10 @@ function takeOffer(id, index) {
     respondInPlace('The result changed. Open the version you want to export.');
     return true;
   }
+  if (item.action === 'goals') {
+    void submit('show my goals');
+    return true;
+  }
   if (item.action === 'rememberRoutine') {
     try {
       if (
@@ -1401,7 +1461,54 @@ function takeOffer(id, index) {
   return true;
 }
 
+function resetRecall() {
+  history = [];
+  models.switchProject();
+  browser?.clearContext();
+  learned = null;
+  offer = null;
+  if (workspace?.memory) workspace.memory.why = [];
+  sync();
+}
+function memory() {
+  if (!workspace) return;
+  return require('./remember').attach(workspace, vault, settings, resetRecall);
+}
+function privacy(value) {
+  if (current || agent?.queue.busy || approval)
+    throw Error('Finish active requests before changing private mode.');
+  if (!workspace || workspace.private === value) return;
+  cancel();
+  resetRecall();
+  library?.reset();
+  studio?.close();
+  patterns?.reset();
+  const m = memory();
+  workspace.private = value;
+  if (m) {
+    m.private = value;
+    m.generation++;
+    m.restart();
+  }
+  if (agent) {
+    const q = agent.queue;
+    q.prompt = null;
+    if (!value) for (const [id, j] of q.jobs) if (j.privateSession) q.jobs.delete(id);
+    q.private = value;
+  }
+  send(main, 'memoryNotice', null);
+  publishJobs();
+  sync();
+}
 function startJobs() {
+  memory();
+  setInterval(() => {
+    try {
+      if (workspace.memory && !locked && !current && !agent?.queue.busy) workspace.memory.prune();
+    } catch {
+      badge = 'Memory maintenance failed.';
+    }
+  }, 86400000).unref();
   let lastAnnouncement;
   setInterval(() => {
     try {
@@ -1551,6 +1658,56 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   if (!query) return;
 
   if (voice) send(audio, 'reset');
+  if (
+    !editing &&
+    workspace &&
+    (settings.projectTools || workspace.private) &&
+    !chosen &&
+    !current &&
+    !agent?.queue.busy
+  ) {
+    try {
+      if (
+        /^(?:start private (?:mode|session)|private mode on|is conversation ko save mat karna|end private (?:mode|session)|private mode off)[.!]?$/i.test(
+          query,
+        )
+      ) {
+        privacy(!/^(end|.* off)/i.test(query));
+        respondInPlace(
+          workspace.private
+            ? 'Private session on. Explicit actions can still save files.'
+            : 'Private session ended.',
+        );
+        return;
+      }
+      const m = memory();
+      const decision =
+        !agent?.queue.prompt &&
+        !require('./revisions').correction(query) &&
+        require('./remember').direct(m, query, settings);
+      if (decision) {
+        if (decision.open) {
+          openPanel('workspace');
+          send(main, 'memorySearch', decision.query || '');
+        }
+        if (decision.review || decision.id) {
+          openPanel('home');
+          send(main, 'memoryNotice', { ...decision, project: workspace.active });
+        }
+        shouldOverlay = voice || !main.isFocused();
+        present({
+          title: 'Memory',
+          query: '',
+          text: decision.message || 'Review this memory on the dashboard.',
+          noHistory: true,
+        });
+        return;
+      }
+    } catch (e) {
+      respondInPlace(e.message);
+      return;
+    }
+  }
   if (!editing && projectChoice) {
     const match = projectChoice.labels.find((x) => x.toLowerCase() === query.toLowerCase());
     if (match && chooseProject(projectChoice.id, match)) return;
@@ -1791,7 +1948,13 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         const a = library.save({ kind: 'guide', title: query.slice(0, 75), body: result.text });
         await studio.show(a, signal);
       }
-      if (item.scope === 'sequence' && !result.failed && settings.learnSequences && settings.projectTools) {
+      if (
+        !workspace?.private &&
+        item.scope === 'sequence' &&
+        !result.failed &&
+        settings.learnSequences &&
+        settings.projectTools
+      ) {
         try {
           const proposal = library.learn(item.lines);
           if (proposal) learned = proposal;
@@ -1804,6 +1967,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
     clearTimeout(ticker);
     // Keep local screen reads, files, notes, reminders and screen-derived answers on the PC for speech.
     const allowCloud =
+      !workspace?.private &&
       !item.question &&
       !require('./tasks').hasSecret(result.text) &&
       !result.private &&
@@ -1824,6 +1988,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       title,
       query,
       text: result.text,
+      noHistory: !!intent || (item.scope === 'workspace' && item.action?.op === 'remember'),
       projects: result.projects,
       detail: result.detail,
       allowCloud,
@@ -1843,7 +2008,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
   }
 }
 function logTask(task, outcome) {
-  if (!task?.scope || !library) return;
+  if (!task?.scope || !library || workspace?.private) return;
   try {
     library.log({ scope: task.scope, action: task.op, outcome, access: settings.access });
   } catch {
@@ -1875,6 +2040,12 @@ function selectProject(name, create) {
     projectChoice = null;
     void mcp?.close();
     settings.project = project;
+    if (workspace.memory) {
+      workspace.memory.why = [];
+      workspace.memory.generation++;
+      workspace.memory.restart();
+    }
+    send(main, 'memoryNotice', null);
     history = [];
     browser.clearContext();
     learned = null;
@@ -2165,12 +2336,94 @@ async function handle(win, name, arg) {
       }
       return patterns.list().map((r) => ({ from: r.from, to: r.to, mode: r.mode, count: r.times.length }));
     }
+    case 'memory7': {
+      if (locked || !settings.setup || !workspace || !settings.projectTools || current || agent?.queue.busy)
+        throw Error('Unlock Jarvis and finish active tasks first.');
+      if (arg.op === 'private') {
+        privacy(!!arg.value);
+        return;
+      }
+      const m = memory(),
+        project = workspace.active;
+      if (!m || workspace.private)
+        throw Error('Memory is unavailable. Check private mode and Windows key storage.');
+      if (arg.project !== project) throw Error('Project changed. Refresh Workspace.');
+      const valid = () =>
+        !locked &&
+        !exiting &&
+        workspace.active === project &&
+        !workspace.private &&
+        settings.projectTools &&
+        !current &&
+        !agent?.queue.busy;
+      if (['backup', 'import'].includes(arg.op)) {
+        enabled(settings, 'files');
+        return require('./remember').archive(
+          m,
+          arg.op,
+          arg.password,
+          require('electron').dialog,
+          main,
+          valid,
+        );
+      }
+      if (arg.op === 'semantic') {
+        if (arg.value) {
+          enabled(settings, 'downloads');
+          enabled(settings, 'cloud');
+          await require('./semantic').download(m.dir);
+        }
+        if (!valid()) throw Error('Open Workspace again to finish.');
+        settings.semanticMemory = !!arg.value;
+        save();
+        m.restart();
+        sync();
+        return;
+      }
+      if (arg.op === 'manual') {
+        m.save({
+          scope: arg.scope,
+          text: arg.text,
+          localOnly: true,
+          category: arg.category === 'relationship' ? 'relationship' : undefined,
+        });
+        return;
+      }
+      if (arg.op === 'bulk') {
+        const rows = arg.rows.map((e) => m.rows.get(e.id));
+        if (rows.length > 60 || rows.some((r, i) => !m.visible(r) || r.revision !== arg.rows[i].revision))
+          throw Error('Refresh memories first.');
+        m.transaction(() => {
+          for (const r of rows) {
+            m.put.run(r.id, require('./memory').tombstone(m, r.id));
+            m.clearSessions(r.project);
+          }
+        });
+        m.reload();
+        resetRecall();
+        return;
+      }
+      require('./remember').alter(m, arg);
+      return;
+    }
     case 'workspace': {
       enabled(settings, 'projectTools');
       if (!workspace || !settings.setup || locked) throw new Error('Workspace unavailable.');
       if (current && !['snapshot', 'read'].includes(arg.op)) throw new Error('Finish your request first.');
+      memory();
       if (arg.op === 'select') selectProject(arg.name, arg.create === true);
-      if (arg.op === 'memory') workspace.remember(arg.scope, arg.text, arg.id, arg.remove, arg.localOnly);
+      if (arg.op === 'memory') {
+        if (!workspace.memory) throw Error('Secure memory unavailable.');
+        workspace.memory.save({
+          scope: arg.scope,
+          text: arg.text,
+          id: arg.id,
+          remove: arg.remove,
+          localOnly: arg.localOnly,
+          revision: arg.revision,
+        });
+      }
+      if (arg.op === 'toggleRoutine') workspace.toggleRoutine(arg.name, arg.project);
       if (arg.op === 'routine') {
         if (!arg.remove) require('./router').routine(arg.lines, settings.language);
         workspace.updateRoutine(arg);
@@ -2187,7 +2440,17 @@ async function handle(win, name, arg) {
         const result = await shell.openPath(workspace.folder());
         if (result) throw new Error('Could not open the project folder.');
       }
-      return workspace.snapshot();
+      const query = String(arg.query || '').slice(0, 300);
+      const active = workspace.active,
+        store = workspace.memory,
+        generation = store?.generation;
+      const scores =
+        query && store?.semantic && !workspace.private && !require('./recall').secret(query)
+          ? await store.semantic.query(query)
+          : undefined;
+      if (locked || !settings.projectTools || workspace.active !== active || generation !== store?.generation)
+        throw Error('Workspace changed. Refresh and try again.');
+      return workspace.snapshot(query, Math.max(0, Number(arg.offset) || 0), scores);
     }
     case 'checkModel': {
       if (
@@ -2406,6 +2669,12 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    if (workspace?.memory) {
+      workspace.memory.semantic?.close();
+      workspace.memory.semantic = null;
+      workspace.memory.why = [];
+    }
+    send(main, 'memoryNotice', null);
     void mcp?.close();
     projectChoice = null;
     patterns?.reset();
@@ -2423,6 +2692,7 @@ function init() {
   });
   powerMonitor.on('unlock-screen', () => {
     locked = false;
+    workspace?.memory?.restart();
     activeSince = Date.now();
     agent?.queue.wake();
     restPanel();
@@ -2447,6 +2717,7 @@ app.on('before-quit', (e) => {
   tray = null;
   clearTimeout(nextAlert);
   utility?.dispose();
+  workspace?.memory?.semantic?.close();
   cancel();
   Promise.race([
     Promise.allSettled([desktop.dispose(), browser.dispose(), mcp?.close()]),

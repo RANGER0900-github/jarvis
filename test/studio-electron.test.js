@@ -30,11 +30,14 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
             if (m.type() === 'error') console.log('renderer', m.text().slice(0, 180));
           });
         });
-        main = await app.firstWindow();
-        if (!main.url().includes('index.html'))
-          main =
-            app.windows().find((p) => p.url().includes('index.html')) ||
-            (await app.waitForEvent('window', { predicate: (w) => w.url().includes('index.html') }));
+        // The window event may fire while its URL is still about:blank.
+        await app.firstWindow();
+        main = undefined;
+        for (let i = 0; i < 200 && !main; i++) {
+          main = app.windows().find((p) => p.url().endsWith('index.html'));
+          if (!main) await new Promise((resolve) => setTimeout(resolve, 75));
+        }
+        assert.ok(main, 'Dashboard did not load');
         main.setDefaultTimeout(6500);
         await main.waitForFunction(() => !!snapshot);
       }

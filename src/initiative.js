@@ -9,6 +9,7 @@ function suggest({
   artifact,
   pattern,
   learned,
+  unfinished,
   busy,
   idleSeconds,
   preview = false,
@@ -103,6 +104,14 @@ function suggest({
       version: artifact.version,
     };
   }
+  if (!preview && unfinished && !state.goals)
+    return offer(
+      'goals',
+      'You have unfinished goals in this project. Review them?',
+      'Is project ke pending goals dekhein?',
+      hi ? 'Dikhao' : 'Review',
+      'goals',
+    );
   if (!preview && (p.breaks === false || now - activeSince < 50 * minute)) return;
   return offer(
     'break',
@@ -126,6 +135,7 @@ function remember(p, offer, index, now = Date.now()) {
   p.checkIns = {
     day: offer.day,
     count: (same ? last.count || 0 : 0) + (index === undefined ? 1 : 0),
+    goals: offer.kind === 'goals' || (same && last.goals),
     night: offer.kind === 'night' || (same && last.night),
     lastArtifact: offer.artifactId || last.lastArtifact,
     until:

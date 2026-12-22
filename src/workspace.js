@@ -158,6 +158,9 @@ class Workspace {
     return path.join(dir, scope + '.json');
   }
   items(scope) {
+    if (this.memory) return this.memory.all().filter((e) => e.scope === scope && !e.pending);
+    if (this.unavailable) return [];
+
     const file = this.memoryPath(scope),
       raw = read(file);
     if (!raw) return [];
@@ -177,6 +180,8 @@ class Workspace {
     return scopes.flatMap((scope) => this.items(scope).map((e) => ({ ...e, scope })));
   }
   remember(scope, value, id, remove = false, localOnly) {
+    if (this.memory) return this.memory.save({ scope, text: value, id, remove, localOnly });
+    if (this.unavailable) throw Error('Unlock memory storage first.');
     const file = this.memoryPath(scope),
       before = version(read(file));
     const items = this.items(scope),
@@ -204,40 +209,12 @@ class Workspace {
     write(file, JSON.stringify(next, null, 2), before);
   }
   context(prompt) {
-    const tokens = (t) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
-    const q = tokens(prompt),
-      all = this.memories().filter((e) => !e.localOnly);
-    const score = (e) =>
-      [...tokens(e.text)].filter((w) => q.has(w)).length * 5 +
-      (e.scope === 'preference' ? 2 : e.scope === 'project' ? 1 : 0);
-    const generic = new Set(
-      'with what where when which tell explain about does can and this that the for how are why you your mera meri mere hai hain kya aur par'.split(
-        ' ',
-      ),
-    );
-    const relevant = (e) =>
-      e.scope === 'preference' ||
-      (e.scope === 'global' && /^(?:my name is|call me|mera naam)\b/i.test(e.text)) ||
-      (e.scope === 'project' &&
-        /\b(?:this project|our project|is project|project context)\b/i.test(prompt)) ||
-      [...tokens(e.text)].some((w) => q.has(w) && !generic.has(w)) ||
-      (/\b(?:go|js|ts|ai|ui|ux|ml|c\+\+)\b/i.test(prompt) &&
-        prompt
-          .toLowerCase()
-          .split(/\W+/)
-          .some(
-            (s) =>
-              s.length === 2 &&
-              e.text.toLowerCase().split(/\W+/).includes(s) &&
-              /^(?:go|js|ts|ai|ui|ux|ml)$/.test(s),
-          ));
-    const ordered = all.filter(relevant).sort((a, b) => score(b) - score(a) || b.at - a.at);
-    let result = '';
-    for (const e of ordered.slice(0, 10)) {
-      const line = '[' + (e.scope === 'project' ? this.active : e.scope) + '] ' + e.text + '\n';
-      if (result.length + line.length <= 3000) result += line;
-    }
-    return result.trim();
+    return this.memory
+      ? this.memory.context(prompt)
+      : require('./recall').context(
+          this.memories().map((e) => ({ ...e, slot: require('./recall').dimension(e.text) })),
+          prompt,
+        );
   }
   list() {
     const found = [];
@@ -314,9 +291,25 @@ class Workspace {
     if (JSON.stringify(old?.lines) !== JSON.stringify(previous))
       throw Error('Routine changed. Reopen the project to review it.');
     const next = rows.filter((r) => r !== old);
-    if (!remove) next.unshift({ name, lines });
+    if (!remove)
+      next.unshift({
+        name,
+        lines,
+        enabled: old?.enabled !== false,
+        versions: old ? [old.lines, ...(old.versions || [])].slice(0, 5) : [],
+      });
     if (next.length > 24) throw Error('Keep up to 24 routines per project.');
     write(file, JSON.stringify(next, null, 2), before);
+  }
+  toggleRoutine(name, project) {
+    if (project !== this.active) throw Error('Project changed.');
+    const file = path.join(directory(this.root, ['projects', this.active]), 'routines.json');
+    const before = version(read(file)),
+      rows = this.routines(),
+      r = rows.find((x) => x.name === name);
+    if (!r) throw Error('Routine no longer exists.');
+    r.enabled = r.enabled === false;
+    write(file, JSON.stringify(rows), before);
   }
   historyDir(name, create = false) {
     return directory(
@@ -348,12 +341,26 @@ class Workspace {
       if (guard(file)) fs.unlinkSync(file);
     }
   }
-  snapshot() {
+  snapshot(query, offset = 0, scores) {
+    const m = this.memory;
+    const results = m ? m.search(query, scores) : this.memories();
+    offset = Math.min(offset, Math.max(0, Math.floor((results.length - 1) / 60) * 60));
     return {
       active: this.active,
       projects: this.projects(),
       routines: this.routines(),
-      memories: this.memories(),
+      memories: results.slice(offset, offset + 60),
+      memoryInfo: {
+        search: query,
+        offset,
+        total: results.length,
+        private: !!this.private,
+        offline: !!this.unavailable,
+        warning: m?.meta('warning'),
+        retention: m?.meta('retention') || 30,
+        semantic: m?.semantic?.state || 'Lightweight',
+        why: m?.why || [],
+      },
       files: this.list(),
     };
   }

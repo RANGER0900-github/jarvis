@@ -1,10 +1,12 @@
 # Jarvis for Windows
 
+**[Jarvis 7.0 · Personal memory](docs/memory.md)** · [Watch the desktop tour](docs/Jarvis-7.0-Memory.mp4)
+
 **[6.4 source preview · Connect MCP tools](docs/mcp.md)** · [Windows builds and screenshots](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml)
 
 **[Jarvis 6.0 Windows preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v6.0.0)** · [Research and benchmarks](docs/research/README.md) · [Try the new commands and see screenshots](docs/roadmap.md) · [Testing and limitations](docs/verification.md)
 
-Use 6.0 for preview testing. Older 5.1–5.9 builds can miss progress updates. Try “List controls”, “Read tables”, “Make a presentation about wind power”, “Export as Excel” or “Check in less often”. Choose a previous version in Studio to compare revisions without changing the current artifact. The optional sequence learner is under Personal check-ins.
+Back up your profile before testing 7.0. Older 5.1–5.9 builds can miss progress updates. Try “List controls”, “Read tables”, “Make a presentation about wind power”, “Export as Excel” or “Check in less often”. Choose a previous version in Studio to compare revisions without changing the current artifact. The optional sequence learner is under Personal check-ins.
 
 The preview adds inline questions, guided planning, research corrections, local goals, optional activity awareness and voice interruption. Use the main assistant for all requests. Activity awareness only learns transitions between Calculator, File Explorer, Paint, Notepad, Clock, Windows Settings and Snipping Tool. Automatic routines need Full access and a separate choice for each app pair. Check-ins and routine learning start off.
 

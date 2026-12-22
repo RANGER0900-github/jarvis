@@ -1,4 +1,14 @@
 'use strict';
+function isLocalChat(p) {
+  try {
+    return (
+      ['ollama', 'lmstudio', 'custom'].includes(p.id) &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(new URL(p.base || catalog[p.id].base).hostname)
+    );
+  } catch {
+    return false;
+  }
+}
 const { Routing, imports, importKeys, validatePool, serviceError } = require('./providers');
 const { roman } = require('./language');
 const engine = require('./context');
@@ -432,16 +442,20 @@ class Models {
       throw new Error('The chosen connection does not accept screen images.');
     // Screen and page extracts do not enter the reusable Jarvis chat.
     const epoch = this.generation;
+    isolated = isolated || !!this.library?.workspace?.private;
     let history = isolated ? [] : this.chats.get(p.id) || [];
     const memory =
       !isolated &&
       !entry.agent &&
       this.settings.summaries !== false &&
+      !this.library?.workspace?.unavailable &&
       this.settings.projectTools !== false &&
       this.library;
     const summaryKey = this.summaryKey(p);
     const original = memory && memory.notes()[summaryKey];
-    let prior = original;
+    let prior = this.settings.shareMemory !== false || isLocalChat(p) ? original : '';
+    if (this.library?.workspace?.private && entry.agent)
+      throw Error('External agents are unavailable in private sessions.');
     const observed = this.capabilities.get(p.id + '|' + p.base)?.get(model);
     const limit = engine.budget(
       observed?.window ? { contextWindow: observed.window } : p,
@@ -454,9 +468,25 @@ class Models {
       if (engine.estimate(prior) > room) prior = room > 60 ? engine.excerpt(prior, room) : '';
     }
     const cold = !history.length;
+    if (prior && memory?.workspace?.memory) {
+      const saved = require('./checkpoints').render(memory.workspace.memory.structure(summaryKey));
+      if (saved && engine.estimate(saved) > limit - fixedCost)
+        throw Error(
+          'The saved requirements exceed this model’s context window. Choose a larger model or review Studio → Context.',
+        );
+      if (
+        saved &&
+        (cold ||
+          this.compressed.has(p.id) ||
+          history.reduce((n, x) => n + engine.estimate(x.content), fixedCost) > limit * 0.7)
+      ) {
+        const remaining = Math.max(0, limit - fixedCost - engine.estimate(saved) - 40);
+        prior = saved + (remaining > 32 ? '\n' + engine.excerpt(prior, remaining) : '');
+      }
+    }
     if (prior && cold && /^(?:continue|resume|carry on|phir|aage|where were we)\b/i.test(prompt)) {
       try {
-        history = engine.checkpoint(memory, summaryKey, prior) || [];
+        history = engine.checkpoint(memory, summaryKey, original) || [];
       } catch {
         this.checkpointError = true;
       }
@@ -613,4 +643,15 @@ async function askText(ctx, prompt, options, automatic, review = false) {
     throw error;
   }
 }
-module.exports = { askText, request, Models, describe, normalize, endpoint, catalog, hasGemini, gate };
+module.exports = {
+  isLocalChat,
+  askText,
+  request,
+  Models,
+  describe,
+  normalize,
+  endpoint,
+  catalog,
+  hasGemini,
+  gate,
+};

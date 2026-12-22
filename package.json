@@ -1,7 +1,7 @@
 {
   "name": "jarvis-desktop",
   "productName": "Jarvis",
-  "version": "6.4.0",
+  "version": "7.0.0",
   "description": "An on-device voice assistant for Windows 10 and 11",
   "author": "Jarvis Desktop",
   "private": true,
@@ -15,12 +15,14 @@
     "icons": "node scripts/icons.js"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@mozilla/readability": "0.6.0",
     "ajv": "8.18.0",
     "echarts": "6.1.0",
     "ipaddr.js": "2.5.0",
     "linkedom": "0.18.15",
+    "onnxruntime-web": "1.22.0",
     "papaparse": "5.7.2",
     "pdfjs-dist": "6.5.438",
     "playwright-core": "1.58.2",

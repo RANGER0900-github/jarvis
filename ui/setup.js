@@ -163,7 +163,9 @@ async function startSetup() {
     if (n === 3)
       fields.innerHTML =
         '<div id="choices">' +
-        ['mic', 'browser', 'desktop', 'startup', 'miniPanel'].map((k) => option(k, state[k])).join('') +
+        ['mic', 'browser', 'desktop', 'startup', 'useMemory', 'autoRemember', 'miniPanel']
+          .map((k) => option(k, state[k]))
+          .join('') +
         '</div>';
     for (const b of fields.querySelectorAll('[data-sample]')) sampleState(b.dataset.sample);
     label();

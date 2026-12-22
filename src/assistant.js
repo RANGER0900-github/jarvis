@@ -12,7 +12,7 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
     : [explicit || settings.provider];
   // Follow references within the same provider. A change of destination
   // needs a separate review of exactly the exchange being carried over.
-  const prior = models.thread;
+  const prior = !workspace?.private && models.thread;
   const follow =
     automatic &&
     !code &&
@@ -30,9 +30,11 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
   if (!ids.length && automatic && settings.routingMode === 'local')
     throw Error('Enable Ollama, LM Studio or another loopback chat server in Connections.');
   if (!ids.length) throw new Error('No Auto connection is available. Check Connections and cooldowns.');
-  const context =
-    settings.projectTools !== false && settings.useMemory && workspace && !review
-      ? workspace.context(prompt)
+  const recalled =
+    settings.projectTools !== false && settings.useMemory && workspace && !workspace.private && !review
+      ? workspace.memory
+        ? await workspace.memory.recall(prompt)
+        : workspace.context(prompt)
       : '';
   let last;
   const visited = new Set();
@@ -42,7 +44,12 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
       profile = settings.profiles[id];
     if (!target || !profile)
       throw new Error('Set up ' + (target?.name || 'a model') + ' in Connections first.');
+    const context =
+      target.agent || (settings.shareMemory === false && !require('./models').isLocalChat(profile))
+        ? ''
+        : recalled;
     const group = models.routing.group(profile);
+    if (workspace?.private && target.agent) continue;
     if (visited.has(group) || (models.routing.remaining(profile) && automatic)) continue;
     visited.add(group);
     const dest = target.name + (profile.base ? ' · ' + new URL(profile.base).hostname : '');
@@ -99,7 +106,7 @@ async function askRouted(prompt, ctx, approve, { explicit, review = false, code 
       };
       const result = await askText(ctx, outgoing, options, automatic, review);
       if (result.fallbackModel) activeModel = result.fallbackModel;
-      if (!code && !review)
+      if (!code && !review && !workspace?.private)
         models.thread = {
           id,
           at: Date.now(),
@@ -145,6 +152,8 @@ async function workspaceRequest(action, ctx, approve) {
       ctx.selectProject(action.name, action.create);
       return { text: 'Active project is ' + w.active + '.' };
     case 'remember':
+      if (require('./recall').sensitive(action.text))
+        throw Error('Review sensitive information separately in Workspace.');
       await approve(
         'Save a ' + action.scope + ' memory' + (action.scope === 'project' ? ' for ' + w.active : '') + '?',
         action.text,

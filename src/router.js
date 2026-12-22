@@ -193,6 +193,7 @@ async function execute(item, ctx) {
   if (item.scope === 'routine') {
     const saved = ctx.workspace?.routines().find((r) => r.name.toLowerCase() === item.name.toLowerCase());
     if (!saved) throw Error('Open Workspace → Routines to create this routine for the current project.');
+    if (saved.enabled === false) throw Error('Enable this routine in Workspace before running it.');
     const steps = routine(saved.lines, settings.language);
     await approve(
       'Run ' + saved.name + ' in ' + ctx.workspace.active + '?',

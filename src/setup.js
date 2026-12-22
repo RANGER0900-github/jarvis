@@ -26,7 +26,16 @@ const extra = (id) =>
   typeof id === 'string' && Object.hasOwn(catalog, id) && !['offline', 'gemini'].includes(id);
 const local = (id) => ['ollama', 'lmstudio'].includes(id);
 const needsKey = (id) => !catalog[id].cli && !local(id) && id !== 'custom';
-const toggles = ['mic', 'browser', 'desktop', 'startup', 'miniPanel', 'cloudVoice'];
+const toggles = [
+  'mic',
+  'browser',
+  'desktop',
+  'startup',
+  'miniPanel',
+  'cloudVoice',
+  'useMemory',
+  'autoRemember',
+];
 
 function migrate(p) {
   const previous = voices.includes(p.speaker) ? p.speaker : 'Charon';
@@ -68,6 +77,8 @@ class Setup {
       desktop: p.upgrading ? p.desktop : true,
       startup: p.startup,
       miniPanel: p.miniPanel,
+      useMemory: !!p.useMemory,
+      autoRemember: p.autoRemember !== false,
       cloudVoice: p.upgrading ? p.cloudVoice : true,
     };
     const w = p.wizard;

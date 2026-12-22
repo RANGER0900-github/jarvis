@@ -142,6 +142,15 @@ function summarize(old, messages) {
     if (!content || hasSecret(content)) continue;
     const sentence = clean(content).slice(0, 240);
     if (!sentence) continue;
+    if (role === 'user') {
+      const { dimension } = require('./recall');
+      const key = dimension(sentence);
+      if (key && !sentence.includes('?'))
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (lines[i].startsWith('User · ') && dimension(lines[i].slice(7)) === key)
+            lines.splice(i, lines[i + 1]?.startsWith('Answer · ') ? 2 : 1);
+        }
+    }
     if (
       role === 'user' &&
       /^(?:(?:my |the |new )?budget|(?:actually,? )?(?:change|set|make|reduce|raise) (?:my |the )?budget)\b/i.test(
@@ -287,11 +296,19 @@ class Library {
     return read(file, []);
   }
   notes() {
+    if (this.workspace.memory) return this.workspace.memory.notes();
+    if (this.workspace.unavailable) return {};
+
     return read(this.file('summaries'), {});
   }
   remember(key, value, snapshot = false) {
     if (!/^[a-z][\w-]{0,55}$/.test(key) || ['constructor', 'prototype'].includes(key) || hasSecret(value))
       throw Error('Invalid summary or sensitive content.');
+    if (this.workspace.unavailable) throw Error('Unlock memory storage first.');
+    if (this.workspace.memory) {
+      if (!snapshot) this.workspace.memory.checkpoint(key, value, []);
+      return;
+    }
     if (!snapshot) require('./context').checkpoint(this, key);
     const obj = this.notes();
     if (value) obj[key] = String(value).slice(0, 4300);
@@ -300,7 +317,7 @@ class Library {
   }
   forget() {
     require('./context').checkpoint(this);
-    write(this.file('summaries'), {});
+    if (!this.workspace.memory && !this.workspace.unavailable) write(this.file('summaries'), {});
   }
   skills() {
     return read(this.file('skills'), []);

@@ -52,10 +52,25 @@ const options = {
     'Gemini speech',
     'Send eligible replies to Google for speech. Private local readings use Windows.',
   ],
+  autoRemember: [
+    'BrainCircuit',
+    'Learn preferences and decisions',
+    'With memory enabled, save clear statements and suggest uncertain ones.',
+  ],
+  shareMemory: [
+    'Cloud',
+    'Share memory with connected chat APIs',
+    'Include relevant memories and summaries with remote chat requests. Local-only records stay here.',
+  ],
+  summaries: [
+    'History',
+    'Remember chat summaries',
+    'Save recent exchanges and compact summaries independently of saved facts.',
+  ],
   useMemory: [
     'BrainCircuit',
     'Use memory for answers',
-    'Preview relevant facts before sharing. Global memories and preferences apply across projects.',
+    'Recall saved facts in answers. Global facts and preferences apply across projects.',
   ],
   conversation: [
     'Mic',

@@ -86,6 +86,8 @@ function safe(text) {
 }
 function checkpoint(lib, key, summary, turns) {
   if (!lib?.dir) return;
+  if (lib.workspace?.memory) return lib.workspace.memory.checkpoint(key, summary, turns);
+  if (lib.workspace?.unavailable) return;
   const file = path.join(lib.dir(), 'history.sqlite');
   if (!summary && !fs.existsSync(file)) return;
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
