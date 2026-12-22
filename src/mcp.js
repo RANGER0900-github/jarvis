@@ -147,6 +147,7 @@ class Manager {
           error,
           ms,
           changed,
+          featured: c.url ? catalog.featured.find(x => x.url === c.url)?.name : undefined,
           connected: this.sessions.has(id),
           type: c.type,
           address: c.url ? new URL(c.url).origin : path.basename(c.command),

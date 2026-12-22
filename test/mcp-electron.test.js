@@ -40,8 +40,20 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
           safeStorage.encryptString = (x) => Buffer.from(x);
           safeStorage.decryptString = (x) => x.toString();
         }
-        globalThis.fetch = async () => {
-          throw Error('Offline');
+        globalThis.fetch = async (url, opts = {}) => {
+          if (String(url) !== 'https://1.1.1.1/mcp') throw Error('Offline');
+          if (opts.method !== 'POST') return new Response('', { status: 405 });
+          const { id, method, params } = JSON.parse(opts.body);
+          if (id === undefined) return new Response(null, { status: 202 });
+          const result =
+            method === 'initialize'
+              ? {
+                  protocolVersion: params.protocolVersion,
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'Demo', version: '1' },
+                }
+              : { tools: [{ name: 'example', inputSchema: { type: 'object' } }] };
+          return Response.json({ jsonrpc: '2.0', id, result });
         };
       });
       let p;
@@ -62,7 +74,37 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await p.click('nav [data-page=connect]');
       await p.click('#exploreMcp');
       await p.waitForSelector('#mcCards .mcCard');
+      await p.waitForFunction(
+        () =>
+          document.querySelectorAll('.mcLogo img').length === 6 &&
+          [...document.querySelectorAll('.mcLogo img, #mcpHub header img')].every(
+            (img) => img.naturalWidth > 0,
+          ),
+      );
+      assert.ok(await p.locator('.mcSources').evaluate((el) => el.clientHeight < 55));
       await shot('mcp-explore');
+      await p.click('[data-mc="star"][data-idx="2"]');
+      await p.waitForSelector('.mcStar[aria-pressed="true"]');
+      await p.selectOption('#mcFilter', 'Favourites');
+      assert.equal(await p.locator('.mcCard').count(), 1);
+      await click('quick');
+      assert.equal(await p.inputValue('#mcAuth'), 'Bearer');
+      await p.click('[data-idx="Explore"]');
+      await click('link');
+      await p.fill('#mcLink', 'https://example.com/?token=fake');
+      await click('paste');
+      await p.waitForFunction(() =>
+        document.querySelector('#mcpMsg').textContent.includes('without credentials'),
+      );
+      await p.fill('#mcLink', 'https://1.1.1.1/mcp');
+      await p.press('#mcLink', 'Enter');
+      await p.waitForSelector('#mcGrant0');
+      assert.equal(await p.inputValue('#mcGrant0'), 'off');
+      await click('remove');
+      await p.waitForSelector('[data-mc="tab"][data-idx="Add server"]');
+      await p.click('[data-idx="Add server"]');
+      await p.waitForSelector('#mcUrl');
+      await shot('personal-server');
       await p.click('[data-idx="Import"]');
       await p.setInputFiles('#mcFile', {
         name: 'test.json',

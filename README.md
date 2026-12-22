@@ -1,6 +1,6 @@
 # Jarvis for Windows
 
-**[6.3 source preview · Connect MCP tools](docs/mcp.md)** · [Windows builds and screenshots](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml)
+**[6.4 source preview · Connect MCP tools](docs/mcp.md)** · [Windows builds and screenshots](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml)
 
 **[Jarvis 6.0 Windows preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v6.0.0)** · [Research and benchmarks](docs/research/README.md) · [Try the new commands and see screenshots](docs/roadmap.md) · [Testing and limitations](docs/verification.md)
 

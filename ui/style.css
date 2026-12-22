@@ -1020,3 +1020,13 @@ select:focus {
     font-size: 23px;
   }
 }
+
+/* Consistent controls in the assistant and settings */
+#talk[data-mode='send'] {background:linear-gradient(135deg,#90f1ee,#8cb7ff);color:#101b37}
+#talk[data-mode='stop'] {background:#643343;color:#ffccd0;border-color:#e97a9166}
+#sound:hover {background:#ffffff10;border-radius:10px}
+#sound,#attach {flex-shrink:0}
+.integration>summary {display:flex;align-items:center;gap:10px;list-style:none}
+.integration>summary svg {color:#b8afff}
+.integration>summary::after {content:url(chevron.svg);line-height:0;margin-left:auto;transform:rotate(-90deg)}
+.integration[open]>summary::after {transform:none}

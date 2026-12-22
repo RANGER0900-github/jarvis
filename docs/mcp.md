@@ -1,13 +1,13 @@
-# Connected tools in Jarvis 6.3
+# Connected tools in Jarvis 6.4
 
-Say “Open MCP marketplace” or open **Connections → Explore MCPs**. MCP is the Model Context Protocol. It lets Jarvis use tools from other programs and services in the main conversation.
+Say “Open MCP marketplace” or open **Connections → MCP Marketplace**. MCP is the Model Context Protocol. It lets Jarvis use tools from other programs and services in the main conversation.
 
 ## First connection
 
-1. Select **Microsoft Learn** in Featured, then **Configure**. Use a short, distinct account name such as Learn.
-2. Select **Test & connect**. Check the publisher, endpoint and returned capabilities. Leave everything off except the documentation search tool. Set that tool to **read** and select **Save access**.
+1. Choose **Connect** on Microsoft Learn in Featured. To use the shorter name Learn, click the service name and choose **Configure** instead.
+2. If using Configure, select **Test & connect**. Check the publisher, endpoint and returned capabilities. Leave everything off except the documentation search tool. Set that tool to **read** and select **Save access**.
 3. Choose **Run**, enter a JSON object such as `{"query":"Windows 11 accessibility shortcuts"}`, and select **Run in Jarvis**. Check the displayed argument schema if it differs.
-4. From the main assistant try “Search Learn docs for Windows accessibility shortcuts”. For exact control use `MCP Learn/microsoft_docs_search {"query":"Windows accessibility shortcuts"}`. Use Run for names with spaces.
+4. From the main assistant try “Search Microsoft Learn docs for Windows accessibility shortcuts”. For a connection named Learn, use `MCP Learn/microsoft_docs_search {"query":"Windows accessibility shortcuts"}`. Use Run for names with spaces.
 
 Search **Registry** to query the [public MCP Registry](https://registry.modelcontextprotocol.io/). This sends search terms to the registry. Results cache locally for 24 hours and can be stale offline. Stars mark favourites. Featured entries are suggestions. Listing, publisher information and read-only hints do not establish that software is safe, free or compatible.
 
@@ -30,3 +30,11 @@ Settings and credentials are encrypted using the Jarvis vault for your Windows p
 ## Verification
 
 Run `node --test test/mcp.test.js test/mcp-stress.js` with Node 24. The load tests use simulated calls and do not measure external service throughput. The Windows workflow also runs the Electron import, permission, task and PDF export test on a disposable profile, and checks that MCP dependencies ship in the installer.
+
+## Install from link
+
+Paste a public HTTPS MCP endpoint in **Install from link** and press Enter. Jarvis supplies an account name and discovers tools. If a provider requires credentials, complete its sign-in or supply a token in the dedicated field. Use Add server for private networks or advanced settings. A repository page is not an MCP endpoint.
+
+The [Filesystem npm page](https://www.npmjs.com/package/@modelcontextprotocol/server-filesystem) and [Time PyPI page](https://pypi.org/project/mcp-server-time/) also work as install links. Jarvis shows the pinned version and requests confirmation before downloading. Supply your folder and review permissions after installation.
+
+Featured marks are bundled from [MCP](https://github.com/modelcontextprotocol.png?size=96), [Microsoft](https://learn.microsoft.com/favicon.ico), [Context7](https://context7.com/favicon.ico), [GitHub](https://github.githubassets.com/favicons/favicon.svg), [Notion](https://www.notion.so/images/favicon.ico), [Linear](https://linear.app/favicon.ico) and [Sentry](https://sentry.io/favicon.ico). They belong to their respective owners. Unknown endpoints use generic icons.

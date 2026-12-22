@@ -29,8 +29,8 @@
   line-height: 1.5;
 }
 #mcpHub {
-  width: min(990px, 96vw);
-  height: min(780px, 94vh);
+  width: min(1120px, 96vw);
+  height: min(870px, 94vh);
   padding: 0;
   border: 1px solid #ffffff24;
   border-radius: 22px;
@@ -44,7 +44,7 @@
 }
 #mcpHub[open] {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 #mcpHub header,
 #mcpNav,
@@ -58,12 +58,13 @@
   background: transparent;
   padding: 0 24px;
   justify-content: space-between;
-  height: 54px;
+  height: 62px;
   -webkit-app-region: no-drag;
 }
 #mcpNav {
-  padding: 14px 22px;
-  background: #171822;
+  padding: 0;
+  flex: 1;
+  gap: 4px;
 }
 #mcpHub button {
   font-size: 13px;
@@ -99,7 +100,7 @@
 }
 #mcpBody h2 {
   margin: 0 0 10px;
-  font-size: 24px;
+  font-size: 27px;
   letter-spacing: -0.7px;
 }
 #mcpBody h3 {
@@ -154,42 +155,6 @@
 #mcpBody .mcRow > strong {
   flex: 1;
 }
-.mcCards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 13px;
-  margin: 18px 0;
-}
-.mcCard {
-  display: flex;
-  flex-direction: column;
-  padding: 17px;
-  border: 1px solid #ffffff14;
-  background: linear-gradient(138deg, #1c2030, #161720);
-  border-radius: 16px;
-  min-width: 0;
-}
-.mcCard .mcIcon {
-  display: grid;
-  place-items: center;
-  background: #38365e;
-  color: #d3caff;
-  height: 38px;
-  width: 38px;
-  border-radius: 12px;
-  font-weight: 700;
-}
-.mcCard:nth-child(3n + 2) .mcIcon {
-  background: #173c43;
-  color: #7bebe9;
-}
-.mcCard:nth-child(3n + 3) .mcIcon {
-  background: #432b4b;
-  color: #e8b4fb;
-}
-.mcCard .mcRow:last-child {
-  margin-top: auto;
-}
 #mcpBody .mcBlock {
   padding: 16px;
   background: #191c29;
@@ -208,16 +173,332 @@
   font-size: 13px;
   border-top: 1px solid var(--line);
 }
+#exploreMcp img,
+#mcpHub header img {
+  border-radius: 8px;
+}
+#mcpHub button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+#mcpHub button svg {
+  width: 16px;
+  height: 16px;
+}
+#mcpHub button:focus-visible,
+#mcpHub input:focus-visible,
+#mcpHub select:focus-visible,
+#exploreMcp:focus-visible {
+  outline: 2px solid #ab9cff;
+  outline-offset: 2px;
+}
+#mcpHub [hidden] {
+  display: none !important;
+}
+#mcpHub header {
+  background: #13141e;
+  gap: 18px;
+}
+#mcpHub #mcpNav button,
+#mcpHub #mcpClose,
+#mcpHub .mcSources button,
+#mcpHub .mcTitle,
 #mcpHub .mcStar {
+  background: transparent;
   border: 0;
-  background: none;
-  color: #ffdb8d;
-  font-size: 20px;
+  color: #b7bbce;
+}
+#mcpHub #mcpNav button.active,
+#mcpHub #mcpNav button:hover,
+#mcpHub #mcpClose:hover {
+  background: #252638;
+  color: #f1efff;
+}
+#mcpHub #mcpNav button.active {
+  color: #c5baff;
+}
+#mcpHub #mcpNav button.warn {
+  color: #f19e99;
+  font-size: 12px;
+}
+#mcpHub #mcpClose {
+  padding: 8px;
+}
+#mcpHub #mcpClose svg {
+  width: 20px;
+  height: 20px;
+}
+#mcpHub button.primary {
+  background: #c2b7ff;
+  color: #1c153c;
+  box-shadow: inset 0 1px #fff5;
+}
+#mcpHub button.primary:hover {
+  background: #d7d0ff;
+}
+#mcpHub[data-tab='Explore'] #mcpBody {
+  background: radial-gradient(ellipse 65% 240px at 84% -55px, #3a306b85, transparent), #101119;
+}
+.mcIntro,
+.mcBar,
+.mcFoot,
+.mcTop,
+.mcSources,
+.mcSearchBox,
+.mcFoot span,
+#mcpHub .mcTitle small {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mcIntro > div:first-child {
+  flex: 1;
+}
+#mcpBody .mcIntro h2 {
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -1px;
+}
+#mcpBody .mcIntro p {
+  margin: 4px 0 0;
+}
+#mcpBody .mcIntro button {
+  padding: 11px 16px;
+}
+#mcLinkBox {
+  padding: 14px;
+  background: #202236;
+  border-radius: 14px;
+  margin-top: 14px;
+}
+.mcBar {
+  margin: 19px 0 16px;
+}
+.mcSources {
+  border-radius: 11px;
+  background: #090a11;
+  padding: 4px;
+  gap: 2px;
+  border: 1px solid #ffffff17;
+}
+#mcpHub .mcSources button {
+  padding: 7px 13px;
+  border-radius: 7px;
+}
+#mcpHub .mcSources button.active {
+  background: #2c2f44;
+  color: white;
+  box-shadow: 0 1px 3px #0006;
+}
+.mcSearchBox {
+  position: relative;
+  flex: 1;
+  min-width: 155px;
+}
+.mcSearchBox > svg {
+  position: absolute;
+  left: 13px;
+  color: #9ea4c2;
+  pointer-events: none;
+}
+#mcpBody #mcSearch {
+  padding-left: 39px;
+}
+#mcpBody .mcBar select,
+#mcpBody #mcSearch {
+  height: 40px;
+  background-color: #171923;
+}
+#mcpBody select {
+  appearance: none;
+  padding-right: 31px;
+  background-image: url('chevron.svg');
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+.mcCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.mcCard {
+  padding: 16px 17px 13px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #191b27;
+  border: 1px solid #ffffff16;
+  border-radius: 16px;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.mcCard:hover,
+.mcCard:focus-within {
+  background: #1e2131;
+  border-color: #a798fc77;
+}
+.mcTop,
+.mcFoot {
+  justify-content: space-between;
+}
+#mcpHub .mcTitle {
+  padding: 0;
+  text-align: left;
+  gap: 12px;
+  color: white;
+  min-width: 0;
+}
+.mcTitle strong {
+  font-size: 15px;
+  font-weight: 625;
+  letter-spacing: -0.25px;
+}
+#mcpHub .mcTitle:hover strong {
+  color: #c8bfff;
+}
+#mcpHub .mcTitle small {
+  font-size: 11.5px;
+  margin-top: 2px;
+  gap: 5px;
+}
+#mcpHub .mcTitle small span {
+  display: flex;
+  color: #80caff;
+}
+#mcpHub .mcTitle small svg {
+  width: 14px;
+  height: 14px;
+}
+.mcLogo {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+  background: #2c324f;
+  color: #a4caff;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.mcLogo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mcLogo.learn,
+.mcLogo.github,
+.mcLogo.notion {
+  background: #fff;
+  padding: 7px;
+}
+.mcLogo.notion {
+  padding: 5px;
+}
+.mcLogo.linear {
+  background: black;
   padding: 4px;
 }
-#mcpBody .mcBadge {
-  font-size: 11px;
-  color: #83dfd0;
+.mcLogo.time {
+  background: #392b55;
+  color: #d3afff;
+}
+#mcpHub .mcLogo svg {
+  width: 25px;
+  height: 25px;
+}
+#mcpHub .mcStar {
+  padding: 6px;
+  align-self: flex-start;
+  color: #9fa6c0;
+}
+#mcpHub .mcStar svg {
+  width: 18px;
+  height: 18px;
+}
+#mcpHub .mcStar:hover {
+  background: #ffffff10;
+  color: #fff;
+}
+#mcpHub .mcStar[aria-pressed='true'] svg {
+  fill: #c7baff;
+  color: #c7baff;
+}
+#mcpBody .mcCard p {
+  line-height: 1.48;
+  margin: 13px 0 14px;
+  color: #bcc1d4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.mcFoot {
+  margin-top: auto;
+  border-top: 1px solid #ffffff10;
+  padding-top: 11px;
+}
+.mcFoot span {
+  gap: 6px;
+  font-size: 11.5px;
+  color: #a9afc7;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mcFoot span svg {
+  height: 14px;
+  width: 14px;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+#mcpHub .mcGo {
+  color: #ccc3ff;
+  background: #302e4b;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 12px;
+}
+#mcpHub .mcGo:hover {
+  background: #c5bcff;
+  color: #211a44;
+}
+#mcpHub .mcGo svg {
+  transition: transform 0.15s;
+}
+#mcpHub .mcGo:hover svg {
+  transform: translateX(2px);
+}
+.mcEmpty {
+  grid-column: 1/-1;
+  text-align: center;
+  padding: 36px;
+}
+#mcpHub #mcpMsg {
+  font-size: 12px;
+  padding: 10px 24px;
+  background: #141520;
+  color: #afb6d1;
+}
+#mcpHub[aria-busy] #mcpMsg {
+  box-shadow: inset 0 2px #a393fa;
+  color: white;
+}
+#mcpHub[aria-busy] #mcpBody button {
+  cursor: progress;
+}
+#mcpHub .mcBadge {
+  color: #93ead3;
+  font-size: 12px;
 }
 #mcpBody .mcRow select {
   width: auto;
@@ -225,6 +506,95 @@
 #mcpBody .mcRow > input {
   min-width: 150px;
 }
-#mcpBody .mcCard .mcRow:last-child {
-  justify-content: space-between;
+#mcpBody label:has(input[type='checkbox']) input {
+  appearance: none;
+  width: 31px;
+  height: 18px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 9px, #c5c9dc 5px, transparent 6px), #36394e;
+  cursor: pointer;
+}
+#mcpBody label:has(input[type='checkbox']) input:checked {
+  background: radial-gradient(circle at 22px, #201841 5px, transparent 6px), #bcb0ff;
+}
+@media (max-width: 970px) {
+  #mcpHub header {
+    height: auto;
+    min-height: 60px;
+    padding: 9px 14px;
+    gap: 8px;
+  }
+  #mcpHub #mcpNav button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .mcBar {
+    flex-wrap: wrap;
+  }
+  .mcCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .mcIntro {
+    flex-wrap: wrap;
+  }
+  .mcCards {
+    grid-template-columns: 1fr;
+  }
+  .mcSearchBox {
+    flex-basis: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcpHub * {
+    transition: none !important;
+  }
+}
+#mcpBody .mcBar select {
+  width: auto;
+  flex: none;
+}
+.mcSources,
+.mcGo,
+.mcSearchBox button {
+  flex: none;
+  white-space: nowrap;
+}
+#mcpBody .mcSearchBox input {
+  min-width: 105px;
+}
+#mcpHub .mcTitle {
+  flex: 1;
+  justify-content: flex-start;
+}
+#mcpHub .mcTitle small {
+  flex-wrap: wrap;
+}
+#mcpHub #mcpNav button {
+  white-space: nowrap;
+}
+#mcpHub .mcTitle strong {
+  overflow-wrap: anywhere;
+}
+#mcpHub .mcTool summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: #c4bafa;
+  font-size: 13px;
+}
+#mcpHub .mcTool summary::before {
+  content: url(chevron.svg);
+  transform: rotate(-90deg);
+  line-height: 0;
+}
+#mcpHub .mcTool details[open] summary::before {
+  transform: none;
+}
+#mcpHub .mcTool code {
+  display: block;
+  margin-top: 10px;
 }

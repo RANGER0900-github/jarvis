@@ -17,6 +17,31 @@
     filter = '',
     sort = 'Recommended',
     source = 'Featured';
+  const glyphs = {
+    Explore: 'Compass',
+    Connected: 'Plug',
+    'Add server': 'Plus',
+    Import: 'FileUp',
+    Runtimes: 'HardDrive',
+    stop: 'Unplug',
+    back: 'ArrowLeft',
+    return: 'ArrowLeft',
+    test: 'RefreshCw',
+    edit: 'Pencil',
+    remove: 'Trash2',
+    grants: 'Check',
+    use: 'Play',
+    run: 'Play',
+    install: 'Download',
+    refresh: 'RefreshCw',
+    link: 'Link2',
+    connect: 'PlugZap',
+    paste: 'ArrowRight',
+    account: 'SlidersHorizontal',
+    managed: 'SlidersHorizontal',
+    parse: 'FileUp',
+    configure: 'SlidersHorizontal',
+  };
   const b = (action, label, value = '', style = '') =>
     '<button type="button" data-mc="' +
     action +
@@ -25,6 +50,7 @@
     '" class="' +
     style +
     '">' +
+    (glyphs[action === 'tab' ? value : action] ? icon(glyphs[action === 'tab' ? value : action]) : '') +
     safe(label) +
     '</button>';
   const box = (id, label, yes) =>
@@ -33,6 +59,7 @@
     '" ' +
     (yes ? 'checked' : '') +
     '>' +
+    (glyphs[action === 'tab' ? value : action] ? icon(glyphs[action === 'tab' ? value : action]) : '') +
     safe(label) +
     '</label>';
   const options = (values, current) =>
@@ -45,16 +72,42 @@
   const date = (n) => (n ? new Date(n).toLocaleString() : 'Never');
   const key = (x) => x.publisher || x.url || x.recipe;
   function render(name, html) {
+    if (!hub.open) return;
     tab = name;
+    hub.dataset.tab = name;
     nav.innerHTML =
       ['Explore', 'Connected', 'Add server', 'Import', 'Runtimes']
         .map((t) => b('tab', t, t, t === name ? 'active' : ''))
         .join('') + b('stop', 'Disconnect all', '', 'warn');
     body.innerHTML = html;
+    nav.querySelector('.active')?.setAttribute('aria-current', 'page');
     body.scrollTop = 0;
     status.textContent = data.unreadable
       ? 'Unlock the original Windows account to restore MCP settings.'
       : 'Project · ' + data.project + '   /   Only enabled tools are available to Jarvis.';
+  }
+  const brands = {
+    'Microsoft Learn': 'learn',
+    Context7: 'context',
+    GitHub: 'github',
+    Notion: 'notion',
+    Linear: 'linear',
+    Sentry: 'sentry',
+  };
+  function logo(x) {
+    const n = x.url ? data.items.findIndex((y) => y.url === x.url) : -1;
+    const brand = brands[data.items[n]?.name];
+    return (
+      '<span class="mcLogo ' +
+      (brand || x.recipe || '') +
+      '">' +
+      (brand
+        ? '<img src="brand-' + brand + (brand === 'github' ? '.svg' : '.png') + '" alt="">'
+        : icon(
+            x.recipe === 'files' ? 'FolderOpen' : x.recipe === 'time' ? 'Clock3' : x.url ? 'Globe' : 'Server',
+          )) +
+      '</span>'
+    );
   }
   function cards() {
     const query = el('Search').value.trim().toLowerCase();
@@ -66,43 +119,70 @@
           (source === 'Registry' ||
             [x.name, x.description, x.category].join(' ').toLowerCase().includes(query)),
       );
-    if (sort === 'Name') items.sort((a, b) => a.x.name.localeCompare(b.x.name));
-    if (sort === 'Recently used') items.sort((a, b) => last(b.x) - last(a.x));
-    function last(x) {
-      return Math.max(
+    const last = (x) =>
+      Math.max(
         0,
         ...data.accounts.filter((a) => x.url && a.address === origin(x.url)).map((a) => a.last || 0),
       );
-    }
+    if (sort === 'Name') items.sort((a, b) => a.x.name.localeCompare(b.x.name));
+    if (sort === 'Recently used') items.sort((a, b) => last(b.x) - last(a.x));
     el('Cards').innerHTML =
       items
-        .map(
-          ({ x, i }) =>
-            '<article class="mcCard">' +
-            row(
-              '<span class="mcIcon">' +
-                safe(x.name.slice(0, 2).toUpperCase()) +
-                '</span><strong>' +
-                safe(x.name) +
-                '</strong>' +
-                b('star', data.stars.includes(key(x)) ? '★' : '☆', i, 'mcStar'),
-            ) +
-            '<small>' +
-            safe(x.category + ' · ' + x.source + (x.version ? ' · ' + x.version : '')) +
-            '</small><p>' +
+        .map(({ x, i }) => {
+          const saved = data.stars.includes(key(x)),
+            local = !!x.recipe;
+          const linked = data.accounts.findIndex(
+            (a) => a.featured === x.name && x.source === 'Official' && (a.all || a.project === data.project),
+          );
+          const action =
+            linked >= 0 ? 'account' : local ? 'install' : x.source === 'Official' ? 'quick' : 'details';
+          const label =
+            linked >= 0 ? 'Manage' : local ? 'Install' : action === 'details' ? 'Review' : 'Connect';
+          return (
+            '<article class="mcCard"><div class="mcTop"><button class="mcTitle" data-mc="details" data-idx="' +
+            i +
+            '">' +
+            logo(x) +
+            '<span><strong>' +
+            safe(x.name) +
+            '</strong><small>' +
+            safe(x.category) +
+            (x.source === 'Official'
+              ? '<span title="Official integration" aria-label="Official">' + icon('BadgeCheck') + '</span>'
+              : ' · Community') +
+            '</small></span></button>' +
+            '<button class="mcStar" data-mc="star" data-idx="' +
+            i +
+            '" aria-label="Favourite ' +
+            safe(x.name) +
+            '" aria-pressed="' +
+            saved +
+            '" title="' +
+            (saved ? 'Remove from favourites' : 'Save to favourites') +
+            '">' +
+            icon('Bookmark') +
+            '</button></div><p>' +
             safe(x.description) +
             '</p>' +
-            row(
-              '<span class="mcBadge">' +
-                safe(
-                  x.url && data.accounts.some((a) => a.address === origin(x.url)) ? 'Configured' : x.auth,
-                ) +
-                '</span>' +
-                b('details', 'View', i),
-            ) +
-            '</article>',
-        )
-        .join('') || '<p>No matching integrations. Check the Registry or add a personal server.</p>';
+            '<div class="mcFoot"><span>' +
+            icon(local ? 'HardDrive' : x.auth === 'Public' ? 'Globe' : 'KeyRound') +
+            safe(x.auth) +
+            '</span><button class="mcGo" data-mc="' +
+            action +
+            '" data-idx="' +
+            (linked >= 0 ? linked : i) +
+            '">' +
+            label +
+            icon(local ? 'Download' : 'ArrowRight') +
+            '</button></div></article>'
+          );
+        })
+        .join('') ||
+      '<div class="mcEmpty">' +
+        icon('Search') +
+        '<h3>No matching servers</h3><p>Try another category or search the public registry.</p>' +
+        b('tab', 'Add a personal server', 'Add server') +
+        '</div>';
   }
   function origin(url) {
     try {
@@ -117,24 +197,35 @@
     if (!filters.includes(filter)) filter = '';
     render(
       'Explore',
-      '<h2>Find your next tool</h2><p>Browse featured integrations or search the official MCP Registry. Community listings are supplied by publishers. Service fees may apply.</p>' +
-        row(
-          ['Featured', 'Registry'].map((t) => b('source', t, t, t === source ? 'active' : '')).join('') +
-            '<input id="mcSearch" aria-label="Search servers" placeholder="Search tools and publishers" value="' +
-            safe(term) +
-            '">' +
-            b('search', 'Search') +
-            '<select aria-label="Category" id="mcFilter">' +
-            options(filters, filter)
-              .replace('<option ></option>', '<option value="">All categories</option>')
-              .replace('<option selected></option>', '<option value="">All categories</option>') +
-            '</select><select id="mcSort" aria-label="Sort">' +
-            options(['Recommended', 'Name', 'Recently used'], sort) +
-            '</select>',
-        ) +
+      '<div class="mcIntro"><div><h2>MCP Marketplace</h2><p>Connect Jarvis to your apps, files and knowledge.</p></div>' +
+        b('link', 'Install from link', '', 'primary') +
+        '</div>' +
+        '<div id="mcLinkBox" hidden><div class="mcRow"><input id="mcLink" type="url" aria-label="MCP server link" placeholder="Paste an HTTPS MCP endpoint or supported package link">' +
+        b('paste', 'Connect', '', 'primary') +
+        b('cancel', 'Cancel') +
+        '</div><small>Use a trusted endpoint without credentials. New tools start disabled.</small></div>' +
+        '<div class="mcBar"><div class="mcSources">' +
+        ['Featured', 'Registry'].map((t) => b('source', t, t, t === source ? 'active' : '')).join('') +
+        '</div><div class="mcSearchBox">' +
+        icon('Search') +
+        '<input id="mcSearch" type="search" aria-label="Search servers" placeholder="Search ' +
+        (source === 'Registry' ? 'registry…' : 'integrations…') +
+        '" value="' +
+        safe(term) +
+        '">' +
+        (source === 'Registry' ? b('search', 'Search') : '') +
+        '</div>' +
+        '<select aria-label="Category" id="mcFilter">' +
+        options(filters, filter).replace('></option>', ' value="">All categories</option>') +
+        '</select><select aria-label="Sort" id="mcSort">' +
+        options(['Recommended', 'Name', 'Recently used'], sort) +
+        '</select></div>' +
         '<div id="mcCards" class="mcCards"></div>' +
         (source === 'Registry' ? row(b('refresh', 'Refresh') + (next ? b('more', 'Load more') : '')) : ''),
     );
+    el('Link').onkeydown = (e) => {
+      if (e.key === 'Enter') navAction('paste');
+    };
     el('Search').oninput = () => {
       if (source === 'Featured') {
         term = el('Search').value;
@@ -155,7 +246,8 @@
     cards();
   }
   async function search(more = false, refresh = false) {
-    term = el('Search')?.value.trim() || term;
+    term = el('Search')?.value.trim() ?? term;
+    if (/https?:\/\//i.test(term)) throw Error('Use Install from link for server URLs.');
     status.textContent = 'Searching the MCP Registry…';
     const page = await api('registry', { term, cursor: more ? next : '', refresh });
     entries = more ? [...entries, ...page.items] : page.items;
@@ -380,11 +472,74 @@
           .join(''),
     );
   }
+  async function quick(x) {
+    const name = x.name.slice(0, 48);
+    if (x.auth === 'Bearer token' || data.accounts.some((a) => a.name.toLowerCase() === name.toLowerCase())) {
+      setup({ ...x, name });
+      return;
+    }
+    status.textContent = 'Connecting to ' + origin(x.url) + '…';
+    try {
+      data = await api('connect', { type: x.type || 'http', url: x.url, name, oauth: x.auth === 'OAuth' });
+      account(data.accounts[0]);
+    } catch (e) {
+      setup({ ...x, name });
+      throw e;
+    }
+  }
+  async function fromLink() {
+    let u;
+    try {
+      u = new URL(el('Link').value.trim());
+    } catch {
+      throw Error('Paste a complete HTTPS server link.');
+    }
+    if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash)
+      throw Error('Use HTTPS without credentials, query parameters or fragments.');
+    const url = u.href.replace(/\/$/, '');
+    const local = data.items.findIndex(
+      (x) =>
+        x.recipe &&
+        url ===
+          (x.recipe === 'files' ? 'https://www.npmjs.com/package/' : 'https://pypi.org/project/') + x.pkg,
+    );
+    if (local >= 0) return install(data.items[local]);
+    if (['www.npmjs.com', 'pypi.org', 'github.com'].includes(u.hostname))
+      throw Error('Use the published MCP endpoint or configure the local executable in Add server.');
+    const known = data.items.find((x) => x.url?.replace(/\/$/, '') === url);
+    await quick(
+      known || {
+        name: u.hostname.replace(/[^a-z0-9.-]/gi, ''),
+        url: u.href,
+        type: u.pathname.endsWith('/sse') ? 'sse' : 'http',
+      },
+    );
+  }
+  async function install(x) {
+    if (
+      !confirm(
+        'Install ' + x.pkg + ' ' + x.version + ' using ' + x.runtime + '? Dependencies will be downloaded.',
+      )
+    )
+      return;
+    status.textContent = 'Installing ' + x.name + '…';
+    data = await api('install', { id: x.recipe });
+    await action('managed', 0);
+  }
   async function action(op, i) {
     const x = entries[i],
       a = selected;
+    if (op === 'quick') return quick(x);
+    if (op === 'paste') return fromLink();
+    if (op === 'link' || op === 'cancel') {
+      el('LinkBox').hidden = op === 'cancel';
+      if (op === 'link') el('Link').focus();
+      else el('Link').value = '';
+      return;
+    }
     if (op === 'tab') {
       if (i === 'Explore') {
+        filter = '';
         source = 'Featured';
         term = '';
         explore();
@@ -417,8 +572,15 @@
       term = '';
       el('Search').value = '';
       filter = '';
-      if (i === 'Registry') await search();
-      else explore();
+      if (i === 'Registry') {
+        try {
+          await search();
+        } catch (e) {
+          source = 'Featured';
+          explore();
+          throw e;
+        }
+      } else explore();
     } else if (['search', 'refresh', 'more'].includes(op)) {
       if (source === 'Featured') cards();
       else await search(op === 'more', op === 'refresh');
@@ -428,9 +590,11 @@
     } else if (op === 'details') {
       render(
         'Explore',
-        '<h2>' +
+        '<div class="mcIntro">' +
+          logo(x) +
+          '<h2>' +
           safe(x.name) +
-          '</h2><p>' +
+          '</h2></div><p>' +
           safe(x.description) +
           '</p><div class="mcBlock"><b>' +
           safe(x.publisher || x.source) +
@@ -519,15 +683,7 @@
         connected();
       }
     } else if (op === 'install') {
-      if (
-        !confirm(
-          'Install ' + x.pkg + ' ' + x.version + ' using ' + x.runtime + '? Dependencies will be downloaded.',
-        )
-      )
-        return;
-      status.textContent = 'Installing managed package…';
-      data = await api(op, { id: x.recipe });
-      runtimes();
+      await install(x);
     } else if (op === 'uninstall') {
       if (confirm('Remove this managed installation?')) {
         data = await api(op, { id: data.managed[i].folder });
@@ -546,12 +702,14 @@
   async function navAction(op, i) {
     if (busy && op !== 'stop') return;
     busy = true;
+    hub.setAttribute('aria-busy', 'true');
     try {
       await action(op, i);
     } catch (e) {
       error(e instanceof SyntaxError ? Error('Check the JSON format.') : e);
     } finally {
       busy = false;
+      hub.removeAttribute('aria-busy');
     }
   }
   hub.addEventListener('click', (e) => {

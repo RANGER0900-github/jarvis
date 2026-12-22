@@ -386,6 +386,7 @@ function talkButton() {
           ? 'Start listening'
           : 'Microphone settings';
   $('talk').innerHTML = icon(busy() && !typed ? 'CircleStop' : typed ? 'ArrowUp' : 'Mic');
+  $('talk').dataset.mode = typed ? 'send' : busy() ? 'stop' : 'listen';
   $('talk').title = label;
   $('talk').setAttribute('aria-label', label);
   $('art').title = busy() ? 'Stop' : 'Start listening';

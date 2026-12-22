@@ -57,7 +57,7 @@
     </div>
     <div class="dock">
       <form id="ask">
-        <button id="attach" type="button" title="Attach a file" aria-label="Attach an image, video, PDF or CSV">+</button><button id="attached" type="button" hidden></button>
+        <button id="attach" type="button" title="Attach a file" aria-label="Attach an image, video, PDF or CSV"><i data-i="Plus"></i></button><button id="attached" type="button" hidden></button>
         <input type="text" id="query" placeholder="Ask Jarvis anything…" maxlength="12000" autocomplete="off" aria-label="Ask Jarvis">
         <button type="button" class="mutebtn" id="sound" title="Toggle spoken replies" aria-label="Toggle spoken replies"></button>
         <button class="talk" id="talk" aria-label="Start listening"></button>
@@ -132,8 +132,8 @@
     <div class="content">
       <div class="row"><h2>Connections</h2><button class="chip" id="routeToggle"><i data-i="Sparkles"></i>Auto</button></div>
       <p>Set up Gemini for voice and chat, then add other APIs or an installed agent.</p>
-      <button id="exploreMcp" class="integration"><span>✦</span><strong>Explore MCPs<small>Connect tools, knowledge and personal servers</small></strong><b>→</b></button>
-      <details id="discordSettings" class="integration"><summary>Discord messaging</summary>   <h3>Discord bot <small id="botState"></small></h3><p>Use your own bot and a consenting recipient’s user ID. Turn on messaging and cloud in Permissions. Messages come from the bot.</p>
+      <button id="exploreMcp" class="integration"><img src="brand-mcp.png" width="36" alt=""><strong>MCP Marketplace<small>Connect tools, knowledge and personal servers</small></strong><b><i data-i="ChevronRight"></i></b></button>
+      <details id="discordSettings" class="integration"><summary><i data-i="MessageCircle"></i>Discord messaging</summary>   <h3>Discord bot <small id="botState"></small></h3><p>Use your own bot and a consenting recipient’s user ID. Turn on messaging and cloud in Permissions. Messages come from the bot.</p>
    <form id="botForm" class="row"><input type="password" aria-label="Bot token" name="key" autocomplete="off" placeholder="Discord bot token" required><button class="secondary">Connect</button><button id="removeBot" type="button" class="link">Disconnect</button></form>
    <form id="contactForm" class="row"><input name="alias" placeholder="Contact alias" aria-label="Alias" maxlength="80" required><input name="id" aria-label="Discord user ID" placeholder="Discord user ID" required><button class="secondary">Verify &amp; add</button></form>
    <div id="contactList"></div><p id="configNotice" role="status"></p>
@@ -153,12 +153,12 @@
         <div class="row"><label><input id="proactive" type="checkbox"> Personal check-ins</label><button type="button" class="secondary" id="previewInvite">Preview</button></div>
         <p class="fine">Offer a break, suggest a PDF after a result, or check in once between 1 and 4 AM. Adjust the daily limit below. Uses local idle time and Jarvis activity. No screen recording. Preview replies take effect.</p>
       </section>
-      <details class="integration" id="diagnosticPanel"><summary>System health</summary>
+      <details class="integration" id="diagnosticPanel"><summary><i data-i="Activity"></i>System health</summary>
       <p class="fine">Local status only. Use “Test Ollama” or “Repair browser connection” in the assistant for live checks.</p>
       <button id="refreshHealth" class="secondary">Check again</button>
       <button id="copyHealth" class="secondary">Copy redacted report</button>
       <div id="healthRows" aria-live="polite"></div></details>
-      <details class="integration" id="manners"><summary>Personality and quiet hours</summary>
+      <details class="integration" id="manners"><summary><i data-i="Moon"></i>Personality and quiet hours</summary>
       <div class="jobGrid">
       <label>Style<select data-social="personality"><option value="jarvis">Jarvis · Warm</option><option value="professional">Professional</option><option value="friendly">Friendly</option><option value="focus">Focus · Silent</option><option value="custom">Custom · Use voice direction</option></select></label>
       <label>Invitations per day<input data-social="frequency" min="1" max="6" type="number"></label>
@@ -177,24 +177,23 @@
       </div>
       <button id="focusToggle" class="secondary">Focus for an hour</button>
       </details>
-      <details class="integration" id="awarenessOptions"><summary>Activity awareness and learned routines</summary>
+      <details class="integration" id="awarenessOptions"><summary><i data-i="BrainCircuit"></i>Activity awareness and learned routines</summary>
       <p class="fine">Opt in to local meeting and fullscreen signals. Learn app pairs in Notepad, Calculator, Paint, File Explorer, Clock, Windows Settings and Snipping Tool. No screenshots, text or keystrokes. Suggestions need Personal check-ins. Automatic opening needs Full access and a rule you select. Rules run at most once a day.</p>
       <label><input type="checkbox" id="awareness"> Use local app signals</label>
       <label class="row">Exclude processes<input placeholder="example.exe, another.exe" id="excludedApps"></label>
       <div id="habitRows"></div><button id="clearHabits" class="secondary">Delete learned habits</button></details>
-      <details class="integration"><summary>Performance and usage limits</summary>   <form id="jobOptions"><div class="jobGrid">
+      <details class="integration"><summary><i data-i="SlidersHorizontal"></i>Performance and usage limits</summary>   <form id="jobOptions"><div class="jobGrid">
     <label>Execution<select name="mode"><option value="auto">Auto · up to 4</option><option value="performance">Performance · 8</option><option value="balanced">Balanced · 3</option><option value="eco">Eco · 2</option><option value="sequential">Sequential · 1</option></select></label>
     <label>Model calls per job<input name="calls" type="number" min="1" max="100" required></label>
     <label>Estimated tokens per job<input name="tokens" type="number" min="1000" max="500000" required></label>
     <button class="primary">Save preferences</button></div></form></details>
-      <p class="fine">Jarvis 6.3.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
+      <p class="fine">Jarvis 6.4.0 &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; English + Hinglish</p>
     </div>
   </section>
 </main>
 <dialog id="mcpHub" aria-label="MCP integrations">
-<header><b>✦ &nbsp; MCP integrations</b><button id="mcpClose" aria-label="Close MCP integrations">×</button></header>
-<div id="mcpNav"></div><section id="mcpBody"></section><div role="status" id="mcpMsg"></div></dialog>
-<dialog id="hub"><div class="hubTitle"><img src="/assets/jarvis.svg" alt="" width="29"><b>Jarvis Studio</b><small id="hubProject"></small><button id="dismiss" aria-label="Close Studio">×</button></div>
+<header><img src="brand-mcp.png" alt="MCP" width="28"><div id="mcpNav"></div><button id="mcpClose" aria-label="Close MCP integrations"><i data-i="X"></i></button></header><section id="mcpBody"></section><div role="status" id="mcpMsg"></div></dialog>
+<dialog id="hub"><div class="hubTitle"><img src="/assets/jarvis.svg" alt="" width="29"><b>Jarvis Studio</b><small id="hubProject"></small><button id="dismiss" aria-label="Close Studio"><i data-i="X"></i></button></div>
 <div id="hubTabs"></div><div id="hubContent"></div><div id="hubMessage" role="status"></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>
