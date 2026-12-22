@@ -181,7 +181,8 @@ async function open(c, { interactive = false, launch, signal, onChange } = {}) {
     ResourceListChangedNotificationSchema,
     PromptListChangedNotificationSchema,
   } = require('@modelcontextprotocol/sdk/types.js');
-  const deadline = AbortSignal.timeout(interactive && c.oauth ? 150000 : 20000);
+  // Remote discovery can require several sequential requests after initialization.
+  const deadline = AbortSignal.timeout(interactive && c.oauth ? 150000 : c.type === 'stdio' ? 20000 : 60000);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   let transport, oauth, newTransport;
   const client = new Client(
