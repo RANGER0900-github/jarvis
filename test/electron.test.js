@@ -342,8 +342,10 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await panel.click('#preferences [data-setting=mic]');
       await panel.waitForFunction(() => snapshot.microphone === 'off');
       assert.equal(await voice.evaluate(() => !!mic.stream), false);
-      await panel.click('#close');
-      await new Promise((r) => setTimeout(r, 200));
+      // The hidden dashboard can stop rendering immediately. Check the visible
+      // compact panel and the native window instead of waiting for another frame.
+      await panel.click('#close', { noWaitAfter: true });
+      await pill.waitForSelector('[data-phase=compact]');
       assert.equal(
         await instance.evaluate(({ BrowserWindow }) =>
           BrowserWindow.getAllWindows()
