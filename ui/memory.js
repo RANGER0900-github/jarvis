@@ -82,6 +82,7 @@ function showNotice(e) {
     memButton('view', 'Workspace') +
     memButton('dismiss', 'Dismiss');
 }
+let historyRecord;
 const dialog = $('memoryDialog');
 function memoryPopup(title, html, label, run) {
   $('memoryTitle').textContent = title;
@@ -106,6 +107,7 @@ function memoryPopup(title, html, label, run) {
 }
 $('memoryDismiss').onclick = () => dialog.close();
 dialog.onclose = () => {
+  historyRecord = undefined;
   $('memoryDetail').replaceChildren();
   $('memoryConfirm').onclick = null;
 };
@@ -118,7 +120,13 @@ function reviewMemory(e) {
       Object.keys(scopes)
         .map(
           (k) =>
-            '<option value="' + k + '" ' + (k === e.scope ? 'selected' : '') + '>' + scopes[k] + '</option>',
+            '<option value="' +
+            k +
+            '" ' +
+            (k === (e.suggestedScope || e.scope) ? 'selected' : '') +
+            '>' +
+            scopes[k] +
+            '</option>',
         )
         .join('') +
       '</select><p>' +
@@ -148,6 +156,7 @@ document.addEventListener('click', async (ev) => {
     }
     if (op === 'review') return reviewMemory(e);
     if (op === 'details') {
+      historyRecord = e;
       memoryPopup(
         'Memory history',
         '<p>' +
@@ -176,7 +185,7 @@ document.addEventListener('click', async (ev) => {
       return;
     }
     const [idx, v] = btn.dataset.index.split(':');
-    const row = op === 'restore' ? projectState.memories[+idx] : e;
+    const row = op === 'restore' ? historyRecord : e;
     await memoryCall(op, {
       id: row.id,
       revision: row.revision,

@@ -2348,7 +2348,9 @@ async function handle(win, name, arg) {
       if (!m || workspace.private)
         throw Error('Memory is unavailable. Check private mode and Windows key storage.');
       if (arg.project !== project) throw Error('Project changed. Refresh Workspace.');
+      const generation = m.generation;
       const valid = () =>
+        generation === m.generation &&
         !locked &&
         !exiting &&
         workspace.active === project &&
@@ -2364,7 +2366,7 @@ async function handle(win, name, arg) {
           arg.password,
           require('electron').dialog,
           main,
-          valid,
+          () => valid() && settings.files,
         );
       }
       if (arg.op === 'semantic') {
@@ -2373,7 +2375,8 @@ async function handle(win, name, arg) {
           enabled(settings, 'cloud');
           await require('./semantic').download(m.dir);
         }
-        if (!valid()) throw Error('Open Workspace again to finish.');
+        if (!valid() || (arg.value && (!settings.cloud || !settings.downloads)))
+          throw Error('Open Workspace again to finish.');
         settings.semanticMemory = !!arg.value;
         save();
         m.restart();
@@ -2414,6 +2417,10 @@ async function handle(win, name, arg) {
       if (arg.op === 'select') selectProject(arg.name, arg.create === true);
       if (arg.op === 'memory') {
         if (!workspace.memory) throw Error('Secure memory unavailable.');
+        if (arg.project !== workspace.active || (arg.id && !arg.revision))
+          throw Error('Memory changed. Refresh Workspace.');
+        if (!arg.remove && workspace.memory.rows.get(arg.id)?.pending)
+          throw Error('Review this suggestion before editing.');
         workspace.memory.save({
           scope: arg.scope,
           text: arg.text,

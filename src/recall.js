@@ -39,12 +39,15 @@ function terms(text) {
     ]),
   ];
 }
+function budgetItem(s) {
+  return (
+    /\b(laptop|phone|camera|car|watch|monitor|tablet)\b/i.exec(s)?.[1]?.toLowerCase() ||
+    (terms(s).includes('concept1') ? 'console' : '')
+  );
+}
 function dimension(s) {
   if (/\b(budget|spending limit|kharch|maximum price)\b/i.test(s) && /\d/.test(s)) {
-    const item =
-      /\b(laptop|phone|camera|car|watch|monitor|tablet)\b/i.exec(s)?.[1]?.toLowerCase() ||
-      (terms(s).includes('concept1') ? 'console' : '');
-    return 'budget:' + item;
+    return 'budget:' + budgetItem(s);
   }
   if (/\b(deadline|due by)\b/i.test(s)) return 'deadline';
   const t = terms(s);
@@ -121,7 +124,15 @@ function classify(raw) {
 function rank(rows, q, semantic = new Map()) {
   const words = terms(q);
   const result = [];
+  const requested = budgetItem(q);
   for (const e of rows) {
+    if (
+      requested &&
+      e.slot?.startsWith('budget:') &&
+      e.slot !== 'budget:' &&
+      e.slot !== 'budget:' + requested
+    )
+      continue;
     const ts = terms(e.text),
       exact = words.filter((w) => ts.includes(w) && !w.startsWith('concept')).length;
     const related = words.filter((w) => ts.includes(w) && w.startsWith('concept')).length;
@@ -161,7 +172,7 @@ function context(rows, q, semantic, explain) {
   const taken = new Set();
   let out = '';
   const ranked = rank(
-    rows.filter((e) => !e.localOnly && !e.pending && !e.deleted && !secret(e.text)),
+    rows.filter((e) => !e.localOnly && !e.pending && !e.deleted && !secret(e.text) && !sensitive(e.text)),
     q,
     semantic,
   );

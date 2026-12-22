@@ -172,6 +172,9 @@ class Memory {
     });
   }
   reload() {
+    this.identities = new Map();
+    this.slots = new Map();
+    const restricted = [];
     this.rows.clear();
     this.indexRows.clear();
     this.general.clear();
@@ -179,14 +182,44 @@ class Memory {
     for (const { id, body } of this.db.prepare('SELECT * FROM entries').iterate()) {
       const r = open(this.key, body);
       if (r.id !== id) throw Error('Memory mismatch');
+      // Repair legacy imports from 7.0 that did not enforce the local-only rule.
+      if (!r.deleted && !r.localOnly && sensitive(r.text)) {
+        r.localOnly = true;
+        restricted.push(r);
+      }
       this.index(r);
     }
     this.idx.exec('COMMIT');
+    if (restricted.length)
+      this.transaction(() => {
+        for (const r of restricted) this.put.run(r.id, seal(this.key, r));
+        for (const project of new Set(restricted.map((r) => r.project))) this.clearSessions(project);
+      });
     this.why = [];
     this.generation++;
     this.resetVectors?.();
   }
+  identity(r) {
+    return JSON.stringify([r.scope, r.project, !!r.pending, r.text.trim().toLowerCase()]);
+  }
+  matching(slot) {
+    if (!slot || this.private) return [];
+    return [...(this.slots.get(slot) || [])]
+      .map((id) => this.rows.get(id))
+      .filter((e) => this.visible(e) && !e.pending);
+  }
   index(r) {
+    const old = this.rows.get(r.id);
+    if (old && !old.deleted) {
+      const identity = this.identity(old);
+      if (this.identities.get(identity) === r.id) this.identities.delete(identity);
+      if (old.slot) this.slots.get(old.slot)?.delete(old.id);
+    }
+    if (!r.deleted && r.slot) {
+      if (!this.slots.has(r.slot)) this.slots.set(r.slot, new Set());
+      this.slots.get(r.slot).add(r.id);
+    }
+    if (!r.deleted) this.identities.set(this.identity(r), r.id);
     if (this.indexRows.has(r.id))
       this.idx.prepare('DELETE FROM words WHERE rowid=?').run(this.indexRows.get(r.id));
     this.indexRows.delete(r.id);
@@ -263,14 +296,17 @@ class Memory {
     const scores = this.semantic && !this.private && !secret(q) ? await this.semantic.query(q) : new Map();
     return p === this.w.active && g === this.generation ? this.context(q, scores) : '';
   }
-  commit(r, old) {
+  commit(r, old, suggestion) {
+    const consumed = suggestion && { id: suggestion.id, deleted: true, at: Date.now() };
     const invalidate =
       old && !old.pending && (old.text !== r.text || r.localOnly !== old.localOnly || r.deleted);
     this.transaction(() => {
       this.put.run(r.id, seal(this.key, r));
+      if (consumed) this.put.run(consumed.id, seal(this.key, consumed));
       if (invalidate) this.clearSessions(old.project);
     });
     this.index(r);
+    if (consumed) this.index(consumed);
     this.generation++;
     this.why = [];
     this.resetVectors?.();
@@ -285,6 +321,9 @@ class Memory {
     localOnly,
     source = 'user',
     pending = false,
+    suggestedScope,
+    target,
+    suggestion,
     slot,
     category,
     pinned,
@@ -304,14 +343,16 @@ class Memory {
     if (!text || text.length > 600 || secret(text))
       throw Error('Use 1–600 characters without passwords or credentials.');
     const project = scope === 'project' ? this.w.active : '';
-    const same = this.candidates(text, true).find(
-      (e) =>
-        e.scope === scope &&
-        e.id !== id &&
-        e.text.toLowerCase() === text.toLowerCase() &&
-        e.pending === pending,
-    );
-    if (same && !id) return same;
+    const same = this.rows.get(this.identities.get(this.identity({ scope, project, pending, text })));
+    if (this.visible(same) && same.id !== id) {
+      if (suggestion) {
+        this.save({ ...suggestion, remove: true });
+        return same;
+      }
+      if (id) throw Error('That memory already exists. Edit the existing record instead.');
+      if (localOnly && !same.localOnly) return this.save({ ...same, localOnly: true });
+      return same;
+    }
     const now = Date.now();
     const r = {
       id: id || crypto.randomUUID(),
@@ -325,6 +366,7 @@ class Memory {
       at: now,
       revision: (old?.revision || 0) + 1,
       pending,
+      ...(pending ? { suggestedScope, target } : {}),
       localOnly: sensitive(text) || pending || (localOnly ?? old?.localOnly ?? false),
       pinned: pinned ?? old?.pinned ?? false,
       expires: expires ?? old?.expires ?? 0,
@@ -333,29 +375,35 @@ class Memory {
       const { versions, ...prev } = old;
       r.versions = [prev, ...(versions || [])].slice(0, 10);
     }
-    return this.commit(r, old);
+    return this.commit(r, old, suggestion);
   }
   learn(raw) {
     if (this.private) return;
     const c = classify(raw);
     if (!c) return;
-    const matching = this.all().filter(
+    const duplicate = this.rows.get(
+      this.identities.get(this.identity({ ...c, project: c.scope === 'project' ? this.w.active : '' })),
+    );
+    if (this.visible(duplicate)) return { unchanged: true };
+    const matching = this.matching(c.slot).filter(
       (e) => !e.pending && e.slot && e.slot === c.slot && (c.correction || e.scope === c.scope),
     );
-    if (matching.some((e) => e.text.toLowerCase() === c.text.toLowerCase())) return;
+    if (matching.some((e) => e.text.toLowerCase() === c.text.toLowerCase())) return { unchanged: true };
     const prev = matching.length === 1 ? matching[0] : null;
     const pending = !!(c.review || matching.length > 1 || prev?.pinned || prev?.localOnly);
     if (c.sensitive) return { review: true, text: c.text, scope: c.scope, category: 'relationship' };
     const e = this.save({
       ...c,
       scope: pending ? 'project' : c.scope,
+      suggestedScope: prev?.scope || c.scope,
+      target: prev ? { id: prev.id, revision: prev.revision, scope: prev.scope } : null,
       id: pending ? undefined : prev?.id,
       source: 'automatic',
       pending,
     });
     return {
       id: e.id,
-      scope: pending ? prev?.scope || c.scope : e.scope,
+      scope: pending ? e.suggestedScope || c.scope : e.scope,
       text: e.text,
       revision: e.revision,
       pending,
@@ -412,9 +460,11 @@ class Memory {
     this.writeSession({ project, key, summary, structure, tail: tail.slice(-6), at: Date.now() });
   }
   async backup(password) {
+    if (this.private) throw Error('End private mode to export memories.');
     const salt = crypto.randomBytes(16),
       key = await backupKey(password, salt);
-    return Buffer.concat([
+    if (this.private) throw Error('End private mode to export memories.');
+    const bytes = Buffer.concat([
       Buffer.from('JRM1'),
       salt,
       seal(
@@ -424,6 +474,8 @@ class Memory {
           .map(({ versions, ...current }) => current),
       ),
     ]);
+    if (bytes.length > 128e6) throw Error('Memory backup exceeds the 128 MB restore limit.');
+    return bytes;
   }
   unexpired(e) {
     return !e.expires || e.pinned || e.expires > Date.now();
@@ -455,11 +507,19 @@ class Memory {
     return list;
   }
   restore(list) {
+    if (this.private) throw Error('End private mode to restore memories.');
+    const imported = new Set();
     let count = 0;
     const projects = new Set(this.w.projects());
     this.transaction(() => {
       for (const e of list) {
-        if (this.rows.has(e.id) || (e.project && !projects.has(e.project)) || !this.unexpired(e)) continue;
+        if (
+          imported.has(e.id) ||
+          this.rows.has(e.id) ||
+          (e.project && !projects.has(e.project)) ||
+          !this.unexpired(e)
+        )
+          continue;
         const r = {
           id: e.id,
           scope: e.scope,
@@ -478,6 +538,7 @@ class Memory {
           expires: Number(e.expires) || 0,
         };
         this.put.run(r.id, seal(this.key, r));
+        imported.add(e.id);
         count++;
       }
     });

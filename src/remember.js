@@ -29,7 +29,7 @@ function attach(w, vault, settings, invalidate) {
     };
     m.resetVectors = () => {
       clearTimeout(m.timer);
-      if (m.semantic) {
+      if (m.semantic && m.semantic.state !== 'Offline fallback') {
         m.semantic.state = 'Updating';
         m.timer = setTimeout(() => m.semantic?.reset(), 250);
         m.timer.unref();
@@ -67,11 +67,20 @@ function alter(m, a) {
   if (a.op === 'accept') {
     if (!e.pending || !['project', 'preference', 'global'].includes(a.scope))
       throw Error('Review the suggestion again.');
-    const old = m.all().filter((v) => !v.pending && v.slot && v.slot === e.slot && v.scope === a.scope);
+    const old = m.matching(e.slot).filter((v) => v.scope === a.scope);
     if (old.length > 1) throw Error('Several memories match. Edit the intended memory instead.');
-    const r = m.save({ id: old[0]?.id, text: e.text, scope: a.scope, localOnly: old[0]?.localOnly || false });
-    if (r.id !== e.id) m.save({ ...e, remove: true });
-    return r;
+    if (
+      (old.length && (!e.target || e.target.id !== old[0].id || e.target.revision !== old[0].revision)) ||
+      (e.target?.scope === a.scope && !old.length)
+    )
+      throw Error('The matching memory changed. Review the current record before editing.');
+    return m.save({
+      id: old[0]?.id,
+      text: e.text,
+      scope: a.scope,
+      localOnly: old[0]?.localOnly || false,
+      suggestion: e,
+    });
   }
   throw Error('Unknown memory action.');
 }
@@ -170,7 +179,7 @@ function direct(m, q, p) {
       q,
     );
     if (hits.length) {
-      if (hits.length > 1 && hits[0].score - hits[1].score < 1)
+      if (hits.length > 1 && (kind === 'budget:' || hits[0].score - hits[1].score < 1))
         return { open: true, query: q, message: 'Which saved detail do you mean?' };
       m.why = [{ id: hits[0].e.id, reason: hits[0].reason }];
       return { message: hits[0].e.text };
@@ -182,6 +191,7 @@ function direct(m, q, p) {
     !/(?:\bthen\b|\bmeanwhile\b|\band (?:open|send|create|build|play|search)\b)/i.test(q)
   ) {
     const r = m.learn(q);
+    if (r?.unchanged) return { message: 'Already remembered.' };
     if (r)
       return {
         ...r,

@@ -1,10 +1,16 @@
-# Jarvis 7.0 • Personal memory
+# Jarvis 7.0.1 • Personal memory
 
 [Watch the 24-second desktop tour](Jarvis-7.0-Memory.mp4)
 
 Open **Workspace → Memory** and enable **Use memory for answers**. New installations start with recall off. **Learning, privacy & backups** contains independent controls for learning, remote chat sharing, chat summaries, retention and the optional multilingual model.
 
 ![Memory controls and project decisions](memory.png)
+
+## Upgrading from 7.0.0
+
+Close Jarvis and back up your profile before updating. Version 7.0.1 checks existing records on startup. When it finds a shareable entry matching the sensitive-detail rules, it makes that entry local-only and clears the affected chat checkpoints. It cannot retract data previously sent to a service or change an older backup. Review earlier auto-saves and delete any unwanted records.
+
+When remote sharing is off, a provider handoff omits the previous local model answer. The redacted task objective and user instructions may still be sent. Repeated preferences no longer offer Undo on an existing entry. A stale correction may need to be discarded and entered again if the original was edited or deleted. The lightweight search still has limited vocabulary and can miss broad queries.
 
 ## Try it
 

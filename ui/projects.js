@@ -78,9 +78,9 @@ function paintWorkspace(data) {
             '</span><span>' +
             safe(e.text) +
             memoryMeta(e, i, data.memoryInfo) +
-            '</span><button class="link" data-edit="' +
-            i +
-            '">Edit</button><button data-remove="' +
+            '</span>' +
+            (e.pending ? '<span></span>' : '<button class="link" data-edit="' + i + '">Edit</button>') +
+            '<button data-remove="' +
             i +
             '" title="Remove memory">' +
             icon('Trash2') +
@@ -153,11 +153,12 @@ $('useMemory').onchange = inWorkspace('change', async (e) => {
 $('addMemory').onsubmit = inWorkspace('submit', async () => {
   paintWorkspace(
     await work('memory', {
+      project: projectState.active,
       scope: $('scope').value,
       text: $('memoryText').value,
-      id: editingMemory,
+      id: editingMemory?.id,
       localOnly: $('localMemory').checked,
-      revision: projectState.memories.find((e) => e.id === editingMemory)?.revision,
+      revision: editingMemory?.revision,
     }),
   );
   clearMemory();
@@ -228,7 +229,7 @@ $('workspace').addEventListener('click', async (event) => {
     if (d.remove !== undefined || d.edit !== undefined) {
       const e = projectState.memories[d.remove ?? d.edit];
       if (d.edit !== undefined) {
-        editingMemory = e.id;
+        editingMemory = { id: e.id, revision: e.revision };
         $('localMemory').checked = !!e.localOnly;
         $('scope').value = e.scope;
         $('scope').disabled = true;
@@ -237,7 +238,13 @@ $('workspace').addEventListener('click', async (event) => {
         $('storeMemory').textContent = 'Save edit';
       } else if (confirm('Remove this ' + scopes[e.scope].toLowerCase() + ' memory?')) {
         paintWorkspace(
-          await work('memory', { id: e.id, scope: e.scope, revision: e.revision, remove: true }),
+          await work('memory', {
+            project: projectState.active,
+            id: e.id,
+            scope: e.scope,
+            revision: e.revision,
+            remove: true,
+          }),
         );
         clearMemory();
       }

@@ -1,7 +1,7 @@
 {
   "name": "jarvis-desktop",
   "productName": "Jarvis",
-  "version": "7.0.0",
+  "version": "7.0.1",
   "description": "An on-device voice assistant for Windows 10 and 11",
   "author": "Jarvis Desktop",
   "private": true,

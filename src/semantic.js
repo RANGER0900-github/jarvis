@@ -107,15 +107,22 @@ class Semantic {
       this.state = 'Indexing';
       this.worker.postMessage({ rows: getRows() });
     };
+    const fallback = () => {
+      this.state = 'Offline fallback';
+      for (const finish of this.pending.values()) finish(new Map());
+    };
     this.worker.on('message', (m) => {
-      if (m.failed) this.state = 'Offline fallback';
+      if (m.failed) {
+        fallback();
+        this.worker.terminate();
+        return;
+      }
       if (m.started) this.reset();
       if (m.ready) this.state = 'Ready · ' + m.count;
       if (m.id) this.pending.get(m.id)?.(new Map(m.scores));
     });
-    this.worker.on('error', () => {
-      this.state = 'Offline fallback';
-    });
+    this.worker.on('error', fallback);
+    this.worker.on('exit', fallback);
   }
   query(q) {
     if (!this.state.startsWith('Ready')) return new Map();
@@ -132,6 +139,8 @@ class Semantic {
     });
   }
   close() {
+    this.state = 'Offline fallback';
+    for (const finish of this.pending.values()) finish(new Map());
     this.worker.terminate();
   }
 }
