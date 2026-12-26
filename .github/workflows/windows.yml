@@ -60,6 +60,8 @@ jobs:
         run: npm test
       - run: node test/memory-benchmark.js
       - run: node test/autonomy-benchmark.js
+      - name: Exercise Windows UI Automation on a disposable WinForms app
+        run: node test/windows-native.js
       - name: Stress-test MCP routing and recovery
         run: node --test test/mcp-stress.js
       - name: Test setup, Windows key storage, sample playback and compact panel

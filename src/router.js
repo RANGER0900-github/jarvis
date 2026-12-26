@@ -71,6 +71,11 @@ function plan(input, provider = 'offline', language = 'english') {
     .replace(/^(?:hey\s+)?jarvis[,\s]+/i, '')
     .trim();
   if (hasSecret(input)) return hint('This looks like a credential. Use the masked field in Connections.');
+  const localApp = require('./windows-apps').parse(input);
+  if (localApp && localApp.op === 'inspectApp')
+    return { scope: 'desktop', action: localApp, title: localApp.title, confirm: localApp.confirm };
+  const notepad = /^notepad me(?:in)? (.+) (?:likho|type karo)$/i.exec(input);
+  if (notepad) input = 'type in Notepad: ' + notepad[1];
   const special = require('./flows').identify(input);
   if (special) return special;
   const matchRoutine =
@@ -146,6 +151,7 @@ function plan(input, provider = 'offline', language = 'english') {
       ['utility', parseUtility],
       ['desktop', parseDesktop],
       ['browser', parseBrowser],
+      ['desktop', require('./windows-apps').installed],
     ]) {
       const action = parse(text);
       if (action) return { scope, action, title: action.title, confirm: action.confirm };
@@ -245,6 +251,8 @@ async function execute(item, ctx) {
         ' under Settings to do this.',
     );
   if (item.scope === 'desktop') {
+    if (action.op === 'folderItems' && settings.files === false)
+      throw Error('Enable file access to list Explorer contents.');
     await ctx.uncover();
     check();
     action = await ctx.desktop.prepare(action, signal);
@@ -296,6 +304,9 @@ async function execute(item, ctx) {
       break;
   }
   check();
+  if (item.scope === 'desktop' && !settings.desktop) throw Error('Windows control was disabled.');
+  if (item.scope === 'desktop' && action.op === 'folderItems' && settings.files === false)
+    throw Error('File access was disabled.');
   const result = await ctx[item.scope].run(action, signal, item.scope === 'browser' ? ctx.stage : undefined);
   if (!item.question) return result;
   check();

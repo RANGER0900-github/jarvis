@@ -53,9 +53,10 @@ function Open-App([string]$app) {
         for ($i=0; $i -lt 20; $i++){
             Start-Sleep -Milliseconds 150
             $ownerId=0
-            $null=[Desk]::GetWindowThreadProcessId([Desk]::GetForegroundWindow(),[ref]$ownerId)
+            $h=[Desk]::GetForegroundWindow()
+            $null=[Desk]::GetWindowThreadProcessId($h,[ref]$ownerId)
             if ((Get-Process -Id $ownerId -ErrorAction SilentlyContinue).ProcessName -match ('^('+$owners[$app]+')$')) {
-                return @{text=$req.title.Substring(5)+' is active.';verified=$true;evidence='foreground process'}
+                return @{text=$req.title.Substring(5)+' is active.';verified=$true;evidence='foreground process';binding=@{window=$h.ToInt64();owner=$ownerId}}
             }
         }
     }
@@ -428,6 +429,12 @@ function Invoke-Request {
     Initialize-Desktop
     $window = [Desk]::GetForegroundWindow()
     if ($window -eq [IntPtr]::Zero) { Stop-Request 'Select a window first.' }
+    if ($req.binding -or $req.expectedApp) {
+        $ownerId=0
+        $null=[Desk]::GetWindowThreadProcessId($window,[ref]$ownerId)
+        if (($req.binding -and ($req.binding.window -ne $window.ToInt64() -or $req.binding.owner -ne $ownerId)) -or
+            ($req.expectedApp -and (Get-Process -Id $ownerId).ProcessName -ne $req.expectedApp)) { Stop-Request 'The active app changed. Select the requested window first.' }
+    }
     if ($req.op -eq 'context') {
         $state=0
         $ownerId=0

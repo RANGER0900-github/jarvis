@@ -4,7 +4,8 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Only these identifiers have launch handlers. Never pass a transcript to the shell.
+const apps = require('./windows-apps');
+// Fixed system shortcuts take precedence over registered display names.
 const APPS = [
   ['notepad', 'Notepad', ['note pad']],
   ['calc', 'Calculator', ['calc']],
@@ -19,7 +20,7 @@ const APPS = [
   ['taskmgr', 'Task Manager'],
   ['snip', 'Snipping Tool'],
   ['magnify', 'Magnifier'],
-  ['settings', 'Windows Settings', ['system settings']],
+  ['settings', 'Windows Settings', ['system settings', 'settings']],
   ['display', 'Display settings'],
   ['sound', 'Sound settings', ['audio settings']],
   ['bluetooth', 'Bluetooth settings'],
@@ -72,6 +73,14 @@ function parseDesktop(text) {
     .trim()
     .replace(/^(?:hey\s+)?jarvis[,\s]+/i, '')
     .replace(/^(?:please\s+)?(?:(?:could|can|would) you\s+)?(?:please\s+)?/i, '');
+  const named = request.match(/^(?:type|write|dictate) (?:in|into) notepad[:,]? (.+)$/i);
+  if (named && !plainText(named[1])) return null;
+  if (named && plainText(named[1]))
+    return action('type', 'Type in Notepad', {
+      expectedApp: 'notepad',
+      value: named[1],
+      confirm: 'Type in Notepad?',
+    });
   const typed = request.match(/^(?:type|dictate) (.+)$/i);
   if (typed) {
     if (!plainText(typed[1])) return null;
@@ -165,10 +174,10 @@ function parseDesktop(text) {
       mode: m[1] === 'previous' ? 'previous' : 'next',
     });
   }
-  return null;
+  return apps.parse(request);
 }
 
-const needsTarget = new Set(['type', 'click', 'screenshot']);
+const needsTarget = new Set([...apps.changing, 'type', 'click', 'screenshot']);
 class Desktop {
   constructor({ scriptPath = path.join(__dirname, 'desktop.ps1') } = {}) {
     this.scriptPath = scriptPath;
@@ -181,6 +190,16 @@ class Desktop {
     if (!action.confirm) throw new Error('This action needs your approval.');
     const target = await this.invoke({ ...action, inspect: true }, signal);
     signal?.throwIfAborted();
+    if (apps.changing.has(action.op))
+      return {
+        ...action,
+        target,
+        expires: Date.now() + 60000,
+        confirm:
+          action.op === 'control'
+            ? action.title + ' in ' + target.app + '?'
+            : (action.op === 'activate' ? 'Open ' : 'Switch to ') + target.app + '?',
+      };
     const location =
       action.op === 'type'
         ? `Type “${action.value}” in ${target.app}?`
@@ -198,6 +217,8 @@ class Desktop {
     if (action.op === 'type' && !plainText(action.value))
       throw new Error('Use one line of up to 120 characters.');
     const result = await this.invoke(action, signal);
+    signal?.throwIfAborted();
+    if (result.error) throw Error(result.error);
     if (result.uncertain || result.verified === false)
       throw Object.assign(Error(result.text + ' I could not verify the outcome.'), { uncertain: true });
     if (action.op === 'read') {
@@ -212,13 +233,20 @@ class Desktop {
     if (process.platform !== 'win32') throw new Error('Desktop control requires Windows 10 or 11.');
     // The command is fixed application code. The entire request, including any
     // dictated text, travels as JSON through stdin and never enters -Command.
-    const script = fs.readFileSync(this.scriptPath, 'utf8');
+    const useApps =
+      apps.native.has(request.op) ||
+      (request.op === 'launch' &&
+        ['downloads', 'documents', 'desktop', 'music', 'videos', 'pictures'].includes(request.app));
+    const script = fs.readFileSync(
+      useApps ? path.join(__dirname, 'windows-apps.ps1') : this.scriptPath,
+      'utf8',
+    );
     const system = path.join(process.env.SystemRoot, 'System32');
     const executable = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     return new Promise((resolve, reject) => {
       const child = execFile(
         executable,
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-Command', script],
         {
           cwd: system,
           windowsHide: true,

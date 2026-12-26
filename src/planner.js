@@ -25,7 +25,7 @@ const close =
 const opener =
   /^(?:open|start|launch) (?:google )?(chrome|edge|browser)$|^(chrome|edge|browser) (?:kholo|open karo)$/i;
 const sep =
-  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:list|mcp|query|open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:list|mcp|query|open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|inspect|switch to|focus|select|expand|collapse|uncheck|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
 function normalizeModel(text) {
   // Join dictated initials with a spoken model number only in a product query.
   const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -167,6 +167,19 @@ function build(raw, settings = {}, mcp) {
       launch = undefined;
       source = undefined;
       price = undefined;
+    }
+    const prior = steps.at(-1);
+    if (prior?.group === group && prior.data.scope === 'desktop') {
+      const previous = require('./desktop').parseDesktop(prior.data.text);
+      if (previous?.app === 'notepad' && /^write (?!code |a note |to )/i.test(t))
+        t = t.replace(/^write /i, 'type in Notepad: ');
+      if (
+        ['explorer', 'downloads', 'pictures', 'desktop', 'documents', 'music', 'videos'].includes(
+          previous?.app,
+        ) &&
+        /^(?:show|list) (?:the )?files$/i.test(t)
+      )
+        t = 'List folder contents';
     }
     const external = mcp?.match(t);
     if (external) {

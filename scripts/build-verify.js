@@ -81,6 +81,8 @@ async function verify() {
       'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
       'node_modules/linkedom/cjs/index.js',
       'src/desktop.ps1',
+      'src/windows-apps.js',
+      'src/windows-apps.ps1',
       'assets/voice.tar.gz',
       'assets/hindi.tar.gz',
       'src/providers.js',

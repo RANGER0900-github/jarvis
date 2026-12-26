@@ -694,6 +694,25 @@ class Agent {
       (item.scope !== d.scope || (item.action?.op || item.action?.kind) !== d.action)
     )
       throw wait('The target action changed. Please revise this step.');
+    if (
+      item.scope === 'desktop' &&
+      [
+        'type',
+        'click',
+        'screenshot',
+        'inspectApp',
+        'control',
+        'read',
+        'window',
+        'scroll',
+        'folderItems',
+      ].includes(item.action?.op)
+    ) {
+      const anchor = j.steps
+        .slice(0, s.id)
+        .findLast((x) => x.group === s.group && x.data.scope === 'desktop' && x.output?.binding);
+      if (anchor) item.action = { ...item.action, binding: anchor.output.binding };
+    }
     if (s.tool === 'research') {
       item.query = require('./revisions').revisedQuery(item.query, s.revisions);
       if (d.compare) item.query += ' · ' + d.compare;
@@ -746,7 +765,17 @@ class Agent {
             !['read', 'list', 'search', 'time', 'date', 'calculate', 'convert', 'weather'].includes(
               args[0]?.kind,
             ) &&
-            !['read', 'list', 'controls', 'fields', 'tables'].includes(args[0]?.op)
+            ![
+              'read',
+              'list',
+              'controls',
+              'fields',
+              'tables',
+              'apps',
+              'windows',
+              'inspectApp',
+              'folderItems',
+            ].includes(args[0]?.op)
           )
             commit();
           const result = await original.run(...args);

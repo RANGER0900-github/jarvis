@@ -38,7 +38,7 @@ const options = {
   desktop: [
     'Monitor',
     'Windows control',
-    'Read screen text and control apps. Ask first reviews typing, clicks and screenshots.',
+    'Inspect Windows apps and control visible fields. Ask first reviews registered launches, switching, control changes, typing, clicks and screenshots.',
   ],
   miniPanel: [
     'PanelTop',
@@ -189,6 +189,14 @@ const examples = [
     [
       'Read my screen',
       'Read this window',
+      'Show installed apps',
+      'Open Notepad then type Hello from Jarvis',
+      'Open Downloads then list folder contents',
+      'List open windows',
+      'Switch to Notepad',
+      'List app controls',
+      'Focus field Search',
+      'Select tab Home',
       'Open Notepad',
       'Open Downloads',
       'Switch windows',
