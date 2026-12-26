@@ -231,6 +231,14 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
         restored.steps.map((s) => s.attempts),
         [1, 1, 1, 1],
       );
+      assert.equal(await main.inputValue('#jobOptions [name=autonomy]'), 'on');
+      const command = 'Plan a workflow: Calculate 12 + 30 then convert 5 kg to grams';
+      await ask(command);
+      await state('Calculate 12', 'completed');
+      const planned = (await jobs()).find((x) => x.query.includes('Calculate 12'));
+      assert.equal(planned.steps[1].output.text, '42');
+      assert.match(planned.steps[2].output.text, /5,000 grams/);
+      await shot('autonomous');
       assert.deepEqual(errors, []);
     },
   );

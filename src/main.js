@@ -127,6 +127,7 @@ Object.assign(defaults, {
   downloads: true,
   files: true,
   recovery: true,
+  autonomy: true,
   jobMode: 'auto',
   market: '',
   jobCalls: 12,
@@ -936,7 +937,7 @@ function publishJobs() {
       return;
     }
     if (active.some((a) => a.s.uncovered)) return;
-    const { j, s } = active[0];
+    const { j, s } = active.find((a) => a.j.id === view.job) || active[0];
     const total = j.steps.length,
       complete = j.steps.filter((x) => x.status === 'completed').length;
     shouldOverlay = true;
@@ -947,6 +948,7 @@ function publishJobs() {
       query: j.query,
       title: s.stage || s.title,
       progress: {
+        verified: j.steps.filter((x) => x.evidence && x.status === 'completed' && x.tool !== 'plan').length,
         concurrent: active.filter((x) => x.j === j).length,
         jobs: new Set(active.map((x) => x.j.id)).size,
         total,
@@ -973,10 +975,11 @@ function jobDone(j) {
       const tools = completed
         .map((s) => (s.tool === 'command' ? s.data.scope || 'command' : s.tool))
         .filter((t) => /^[a-z]{2,20}$/i.test(t));
-      const refs = completed.map((s) => s.output?.artifactId).filter(Boolean);
+      const refs = [...new Set(completed.map((s) => s.output?.artifactId).filter(Boolean))].slice(-3);
       workspace.memory.save({
         scope: 'project',
-        text: 'Completed ' + tools.join(' → ') + (refs.length ? ' · artifact ' + refs[0] : ''),
+        text:
+          'Completed ' + tools.join(' → ') + (refs.length ? ' · artifact ' + refs.reverse().join(' · ') : ''),
         category: 'episode',
         localOnly: true,
         source: 'task',
@@ -984,23 +987,37 @@ function jobDone(j) {
       });
     } catch {}
   }
+  if (j.version === 2 && !failed && completed.some((s) => s.output?.artifactId)) {
+    const a = completed.findLast((s) => s.output?.artifactId)?.output;
+    if (a && settings.projectTools && !workspace.private)
+      try {
+        const doc = library.select(a.artifactId);
+        if (doc.version === a.version)
+          void Promise.resolve(agent.show(doc, new AbortController().signal)).catch(() => {});
+      } catch {}
+  }
   const problem =
     j.steps.find((s) => s.need && s.status === 'waiting') ||
     j.steps.find((s) => s.error && s.status !== 'completed');
   const comparison = completed.find((s) => s.tool === 'shop')?.output;
   const text = failed
     ? problem?.error || 'Tell me how you’d like to continue.'
-    : comparison && !completed.some((s) => s.receipt)
-      ? comparison.text
-      : j.steps.length === 1
-        ? completed[0].output.text
-        : (j.language === 'hinglish'
-            ? completed.length + ' steps poore ho gaye.'
-            : completed.length + ' steps completed.') +
-          ' ' +
-          (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
+    : j.watch
+      ? completed.at(-1).output.text
+      : comparison && !completed.some((s) => s.receipt)
+        ? comparison.text
+        : j.steps.length === 1
+          ? completed[0].output.text
+          : (j.language === 'hinglish'
+              ? completed.length + ' steps poore ho gaye.'
+              : completed.length + ' steps completed.') +
+            ' ' +
+            (completed.find((s) => s.receipt)?.output.text || completed.at(-1).output.text);
   if (failed && !problem?.need && problem?.error) recordIssue(problem.error);
-  const clarification = problem?.need || problem?.tool === 'clarify';
+  const clarification =
+    problem?.need ||
+    problem?.tool === 'clarify' ||
+    (problem?.tool === 'plan' && problem.status === 'waiting');
   const entry = {
     title: clarification
       ? 'One question'
@@ -1073,9 +1090,16 @@ function jobControl(text) {
   const t = require('./planner')
     .clean(text)
     .replace(/[.!?]+$/, '');
-  if (/^(?:stop all(?: tasks)?|cancel all tasks|emergency stop|sab tasks band karo)$/i.test(t)) {
+  if (
+    /^(?:stop everything|stop all(?: tasks)?|cancel all tasks|emergency stop|sab tasks band karo)$/i.test(t)
+  ) {
     q.control({ op: 'stopAll' });
     cancel();
+    return true;
+  }
+  const watchMessage = workspace.private ? null : require('./watches').control(q, t);
+  if (watchMessage) {
+    respondInPlace(watchMessage);
     return true;
   }
   const dialogue = require('./dialogue');
@@ -1573,6 +1597,29 @@ function startJobs() {
   agent.queue.wake();
   patterns = new awareness.Patterns(library);
   if (settings.awareness && windows) environment = { quiet: true };
+  setInterval(
+    () =>
+      void require('./watches')
+        .tick(
+          agent.queue,
+          () =>
+            settings.setup &&
+            !locked &&
+            !exiting &&
+            !workspace.private &&
+            !current &&
+            !agent.queue.busy &&
+            !quietNow(),
+          (body, url) => {
+            if (Notification.isSupported()) new Notification({ title: 'Jarvis · Monitor', body }).show();
+            send(main, 'jobsChanged');
+          },
+        )
+        .catch(() => {
+          agent.queue.warning = 'Monitoring check failed.';
+        }),
+    60000,
+  ).unref();
   void sampleEnvironment();
   setInterval(sampleEnvironment, 20000).unref();
   setInterval(() => {
@@ -1775,15 +1822,23 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         send(main, 'exploreMcp');
         return;
       }
-      const multiple = require('./planner').isMulti(query) || !!mcp?.match(query);
+      const multiple =
+        require('./autonomy').wants(query, settings) ||
+        require('./planner').isMulti(query) ||
+        !!mcp?.match(query);
       const familiar =
         multiple && require('./tasks').sequence(query, settings.language)?.scope === 'sequence';
       if (!editing && (current || agent.queue.busy || (multiple && !familiar))) {
         if (/^(stop|cancel|bas karo|ruko)$/i.test(query.trim())) {
           if (current) cancel();
           else {
-            const a = agent.queue.active.values().next().value;
-            if (a) agent.queue.stop(a.j, 'cancelled');
+            const active = [...new Set([...agent.queue.active.values()].map((a) => a.j))];
+            const focus = active.find((j) => j.id === view.job) || (active.length === 1 ? active[0] : null);
+            if (focus) agent.queue.stop(focus, 'cancelled');
+            else if (active.length) {
+              for (const j of active) agent.queue.stop(j, 'paused');
+              respondInPlace('Paused active requests. Which one should I stop?');
+            }
           }
           return;
         }

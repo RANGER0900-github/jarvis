@@ -56,7 +56,9 @@ function render(view) {
         ' completed · ' +
         (progress.concurrent > 1
           ? progress.concurrent + ' steps in parallel'
-          : progress.jobs + ' active ' + (progress.jobs === 1 ? 'request' : 'requests'))
+          : progress.jobs === 1 && progress.verified
+            ? progress.verified + ' verified'
+            : progress.jobs + ' active ' + (progress.jobs === 1 ? 'request' : 'requests'))
       : progress.count
         ? progress.count + ' of ' + progress.total + ' sources checked'
         : 'Step ' +

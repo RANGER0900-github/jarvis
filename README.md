@@ -1,5 +1,7 @@
 # Jarvis for Windows
 
+**[Jarvis 7.1 · Autonomous Intelligence preview](docs/autonomy.md)** · [Windows downloads](https://github.com/RANGER0900-github/jarvis/releases/tag/v7.1.0)
+
 **[Jarvis 7.0.1 · Personal memory](docs/memory.md)** · [Watch the desktop tour](docs/Jarvis-7.0-Memory.mp4)
 
 **[6.4 source preview · Connect MCP tools](docs/mcp.md)** · [Windows builds and screenshots](https://github.com/RANGER0900-github/jarvis/actions/workflows/windows.yml)

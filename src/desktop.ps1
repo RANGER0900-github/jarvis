@@ -405,7 +405,8 @@ function Read-Display([IntPtr]$window) {
                     return @{verified=$true;evidence='saved image';text='Screenshot saved to Pictures.'; detail=$file}
                 }
                 $content = Get-OcrText $bitmap
-                if ($content) { return @{ text='Screen text'; detail=$content.Substring(0,[Math]::Min(16000,$content.Length)) } }
+                if ([Desk]::GetForegroundWindow() -ne $window) { Stop-Request 'Window changed. Read the screen again.' }
+                if ($content) { return @{ verified=$true; evidence='OCR readback'; text='Screen text'; detail=$content.Substring(0,[Math]::Min(16000,$content.Length)) } }
             } finally { $bitmap.Dispose() }
         } catch {
             if ($req.op -eq 'screenshot') { Stop-Request 'I could not save a screenshot to Pictures.' }
@@ -414,7 +415,8 @@ function Read-Display([IntPtr]$window) {
     # Some editions lack OCR languages, and unpackaged Win32 apps may not have WinRT OCR.
     $content = Get-AccessibilityText $window
     if (-not $content) { Stop-Request 'I could not find readable text. Open a text window and try again.' }
-    return @{text='Accessible text in the active window'; detail=$content.Substring(0,[Math]::Min(16000,$content.Length))}
+    if ([Desk]::GetForegroundWindow() -ne $window) { Stop-Request 'Window changed. Read the screen again.' }
+    return @{verified=$true;evidence='accessibility readback';text='Accessible text in the active window'; detail=$content.Substring(0,[Math]::Min(16000,$content.Length))}
 }
 
 function Invoke-Request {

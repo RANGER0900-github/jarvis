@@ -165,6 +165,10 @@ function parseBrowser(input) {
     return page('tables', 'Read visible tables');
   if (/^(?:show|list|read)(?: me)? (?:the |page )?(?:controls|buttons)(?: on this page)?$/.test(lower))
     return page('controls', 'Inspect page controls');
+  if (
+    /^(?:show|list|inspect|read) (?:the )?(?:form fields|page fields|inputs)(?: on this page)?$/.test(lower)
+  )
+    return page('fields', 'Inspect form labels');
   if (/^(?:list|read|show)(?: me)?(?: the)? links(?: on (?:this|the) page)?$/.test(lower))
     return page('links', 'Page links');
   if ((match = /^(?:open|follow)(?: the)? (?:link (?:number )?(.+)|(\w+) link)$/.exec(lower))) {
@@ -591,7 +595,7 @@ function resolveListing(list, p, links, index, now = Date.now()) {
   return list.entries;
 }
 async function controlPage(p, a, owner) {
-  if (['controls', 'tables'].includes(a.op)) {
+  if (['controls', 'tables', 'fields'].includes(a.op)) {
     const url = p.url();
     const rows = await p.evaluate((op) => {
       const visible = (el) =>
@@ -603,6 +607,35 @@ async function controlPage(p, a, owner) {
           .replace(/\s+/g, ' ')
           .trim()
           .slice(0, 160);
+      if (op === 'fields') {
+        const rows = [];
+        for (const el of document.querySelectorAll('input,select,textarea,[role=textbox],[role=combobox]')) {
+          if (rows.length >= 40) break;
+          if (!visible(el) || el.matches('input[type=password],input[type=hidden],input[type=file]'))
+            continue;
+          const name = (
+            el.getAttribute('aria-label') ||
+            el.labels?.[0]?.innerText ||
+            el.placeholder ||
+            el.title ||
+            ''
+          )
+            .trim()
+            .slice(0, 120);
+          if (
+            /pass(word|code)|secret|token|one.time|\botp\b|credit.card|security.code|cc-|cvc|cvv|\bpin\b/i.test(
+              [name, el.name, el.id, el.autocomplete].join(' '),
+            )
+          )
+            continue;
+          rows.push([
+            el.type || el.getAttribute('role') || el.tagName,
+            name || 'Unlabelled',
+            el.matches(':disabled,[aria-disabled=true]') ? 'disabled' : el.required ? 'required' : 'optional',
+          ]);
+        }
+        return rows;
+      }
       if (op === 'controls')
         return Array.from(document.querySelectorAll('button,[role=button],select,summary'))
           .filter(visible)

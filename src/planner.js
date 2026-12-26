@@ -4,20 +4,7 @@
 const { plan } = require('./router');
 const { hasSecret } = require('./tasks');
 const { randomUUID } = require('node:crypto');
-const registry = {
-  mcp: ['mcp'],
-  launch: ['browser'],
-  research: ['research', 'projectTools'],
-  shop: ['research', 'projectTools'],
-  verify: ['research'],
-  recipient: [],
-  send: ['messaging', 'cloud'],
-  cleanup: ['browser'],
-  command: [],
-  ask: [],
-  clarify: [],
-  download: ['downloads', 'research', 'projectTools', 'files'],
-};
+const { registry } = require('./capabilities');
 const literal =
   /^(?:type|dictate|take a note|save a note|write a note|remind me|remember|write code in|create file|ask (?:codex|hermes|gemini|nvidia))\b/i;
 const namedChat = /^ask (?:gemini|nvidia)\b/i;
@@ -409,6 +396,14 @@ function validate(steps) {
   for (const [i, s] of steps.entries())
     if (
       s.id !== i ||
+      (s.tool === 'plan' && i !== 0) ||
+      (s.tool === 'synthesis' &&
+        (!Array.isArray(s.data?.inputs) ||
+          !s.data.inputs.length ||
+          s.data.inputs.some(
+            (n) => !s.deps?.includes(n) || !['research', 'synthesis'].includes(steps[n]?.tool),
+          ))) ||
+      (s.tool === 'monitor' && !s.data?.url && !s.deps?.includes(s.data?.source)) ||
       !Object.hasOwn(registry, s.tool) ||
       !Array.isArray(s.deps) ||
       new Set(s.deps).size !== s.deps.length ||

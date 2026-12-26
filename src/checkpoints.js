@@ -29,7 +29,9 @@ function job(j) {
     pending: steps.filter((s) => !['completed', 'cancelled'].includes(s.status)).map((s) => s.id),
     questions: steps.filter((s) => s.need).map((s) => s.id),
     failures: steps.filter((s) => ['failed', 'uncertain'].includes(s.status)).map((s) => s.id),
-    verified: steps.filter((s) => s.output?.verified || s.receipt).map((s) => s.id),
+    verified: steps
+      .filter((s) => s.status === 'completed' && (s.evidence || s.output?.verified || s.receipt))
+      .map((s) => s.id),
     artifacts: steps
       .filter((s) => s.output?.artifactId)
       .map((s) => ({ step: s.id, id: s.output.artifactId, version: s.output.version })),

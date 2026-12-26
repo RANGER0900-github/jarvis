@@ -45,7 +45,15 @@ function shopping(query, settings = {}) {
     throw Object.assign(wait('Which country should I check? Say India, Canada, the US or the UK.'), {
       need: 'market',
     });
+  const ceiling =
+    /\b(under|below|up to|at most)\s*(?:rs\.?|inr|usd|cad|gbp|₹|£|\$)?\s*(\d[\d,]*(?:\.\d{1,2})?)(?=\s|$)/i.exec(
+      query,
+    );
+  const cap = ceiling ? Number(ceiling[2].replaceAll(',', '')) : null;
+  if (ceiling && (!Number.isFinite(cap) || cap <= 0)) throw wait('Choose a positive maximum price.');
   const product = query
+    .replace(ceiling?.[0] || '', ' ')
+    .replace(/^(?:research|search for)\s+/i, '')
     .replace(/what['’]s/gi, ' ')
     .replace(/https:\/\/\S+/g, ' ')
     .replace(aliases[market], ' ')
@@ -58,7 +66,12 @@ function shopping(query, settings = {}) {
   const words = tokens(product);
   if (!words.length)
     throw Object.assign(wait('Which product or model should I look up?'), { need: 'product' });
-  return { market, words, query: query + (marketFor(query) ? '' : ' ' + markets[market][1]) + ' in stock' };
+  return {
+    market,
+    words,
+    ...(ceiling ? { cap, inclusive: /up to|at most/i.test(ceiling[1]) } : {}),
+    query: query + (marketFor(query) ? '' : ' ' + markets[market][1]) + ' in stock',
+  };
 }
 // Compare like models only. A model number cannot match the beginning of another number.
 // Product type words are allowed when the user explicitly asks for them.
@@ -192,6 +205,11 @@ async function compare(opts, ctx, search = discover, load = publicFile) {
   );
   const groups = new Map();
   for (const row of candidates) {
+    if (opts.cap != null) {
+      if (row.shipping === null) continue;
+      const total = row.price + row.shipping;
+      if (opts.inclusive ? total > opts.cap : total >= opts.cap) continue;
+    }
     const id = identity(row);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push(row);

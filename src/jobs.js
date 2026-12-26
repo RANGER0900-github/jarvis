@@ -1,14 +1,12 @@
 'use strict';
 const os = require('node:os');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { build, validate, registry } = require('./planner');
 const { hasSecret } = require('./tasks');
 
 const modes = { auto: 4, performance: 8, balanced: 3, eco: 2, sequential: 1 };
-const safeRead = (s) =>
-  ['shop', 'verify', 'research', 'recipient'].includes(s.tool) ||
-  (s.tool === 'mcp' && s.data.candidates?.length > 0 && s.data.candidates.every((r) => r.effect === 'read'));
+const { safeRead, locks } = require('./capabilities');
 const finished = (j) => ['completed', 'cancelled'].includes(j.status);
 const limit = (mode, free = os.freemem(), cores = os.availableParallelism()) =>
   mode === 'auto'
@@ -20,8 +18,9 @@ class Journal {
     const { DatabaseSync } = require('node:sqlite');
     this.db = new DatabaseSync(file);
     this.vault = vault;
+    this.cache = new WeakMap();
     this.db.exec(
-      'PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, payload TEXT NOT NULL); PRAGMA user_version=1',
+      'PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS job_steps(job TEXT, step INTEGER, payload TEXT NOT NULL,PRIMARY KEY(job,step)); CREATE TABLE IF NOT EXISTS job_events(seq INTEGER PRIMARY KEY,job TEXT,payload TEXT NOT NULL);CREATE INDEX IF NOT EXISTS job_events_by_job ON job_events(job,seq);PRAGMA user_version=2',
     );
   }
   list() {
@@ -29,6 +28,17 @@ class Journal {
     for (const row of this.db.prepare('SELECT * FROM jobs').all())
       try {
         const j = JSON.parse(this.vault.open(row.payload));
+        if (j.journal === 2) {
+          const steps = this.db
+            .prepare('SELECT payload FROM job_steps WHERE job=? ORDER BY step')
+            .all(row.id)
+            .map(({ payload }) => JSON.parse(this.vault.open(payload)));
+          if (steps.length !== j.count || steps.some((x) => x.job !== row.id))
+            throw Error('Incomplete checkpoint');
+          j.steps = steps.map((x) => x.step);
+          delete j.journal;
+          delete j.count;
+        }
         validate(j.steps);
         if (j.id === row.id) jobs.push(j);
       } catch {
@@ -38,26 +48,64 @@ class Journal {
   }
   save(j) {
     j.checkpoint = require('./checkpoints').job(j);
-    this.db.prepare('INSERT OR REPLACE INTO jobs VALUES (?,?)').run(j.id, this.vault.seal(JSON.stringify(j)));
+    const { steps, ...header } = j;
+    const previous = this.cache.get(j) || [],
+      next = [];
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const update = this.db.prepare('INSERT OR REPLACE INTO job_steps VALUES(?,?,?)');
+      const event = this.db.prepare('INSERT INTO job_events(job,payload) VALUES(?,?)');
+      for (const s of steps) {
+        const payload = JSON.stringify({ job: j.id, step: s });
+        const digest = createHash('sha256').update(payload).digest('base64');
+        next.push(digest);
+        if (previous[s.id] === digest) continue;
+        update.run(j.id, s.id, this.vault.seal(payload));
+        event.run(
+          j.id,
+          this.vault.seal(
+            JSON.stringify({
+              at: Date.now(),
+              step: s.id,
+              operationId: s.operationId,
+              status: s.status,
+              committed: !!s.committed,
+              verified: !!s.evidence,
+            }),
+          ),
+        );
+      }
+      this.db.prepare('DELETE FROM job_steps WHERE job=? AND step>=?').run(j.id, steps.length);
+      this.db
+        .prepare(
+          'DELETE FROM job_events WHERE job=? AND seq <= (SELECT seq FROM job_events WHERE job=? ORDER BY seq DESC LIMIT 1 OFFSET 512)',
+        )
+        .run(j.id, j.id);
+      this.db
+        .prepare('INSERT OR REPLACE INTO jobs VALUES (?,?)')
+        .run(j.id, this.vault.seal(JSON.stringify({ ...header, journal: 2, count: steps.length })));
+      this.db.exec('COMMIT');
+      this.cache.set(j, next);
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   remove(id) {
-    this.db.prepare('DELETE FROM jobs WHERE id=?').run(id);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const table of ['job_events', 'job_steps'])
+        this.db.prepare('DELETE FROM ' + table + ' WHERE job=?').run(id);
+      this.db.prepare('DELETE FROM jobs WHERE id=?').run(id);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   close() {
     this.db.close();
   }
-}
-function locks(s, j) {
-  const type = s.data.scope;
-  if (s.tool === 'send') return ['messaging'];
-  if (['shop', 'research'].includes(s.tool) && s.data.launch !== undefined)
-    return ['search/' + j.id + '/' + s.group];
-  if (['launch', 'cleanup'].includes(s.tool) || ['browser', 'sequence', 'routine'].includes(type))
-    return ['browser', 'input'];
-  if (['desktop', 'vision'].includes(type)) return ['input'];
-  if (['studio', 'workspace', 'saveNote'].includes(type) || s.data.source !== undefined || s.data.format)
-    return ['project'];
-  return [];
 }
 function recover(j, automatic) {
   if (j.status === 'completed') return;
@@ -157,16 +205,16 @@ class Scheduler {
       try {
         this.store.save(j);
       } catch {
-        this.warning = 'Task storage unavailable. New work is in memory only.';
-        j.temporary = true;
-        try {
-          this.store.remove(j.id);
-        } catch {}
+        this.warning = 'Checkpoint failed. External changes paused until storage recovers.';
+        j.storageFault = true;
+        this.notify();
+        return false;
       }
+    delete j.storageFault;
     this.notify();
   }
   submit(text, opts = {}) {
-    const j = build(text, this.settings, this.mcp);
+    const j = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
     j.created = this.now();
     if (opts.saved) j.status = 'paused';
     j.saved = !!opts.saved;
@@ -273,6 +321,19 @@ class Scheduler {
     this.active.set(key, { controller, j, s });
     for (const k of held) this.resources.add(k);
     s.started = this.now();
+    let deadline,
+      expired = false;
+    const arm = () => {
+      if (j.version === 2)
+        deadline = setTimeout(
+          () => {
+            expired = true;
+            controller.abort();
+          },
+          Math.max(1, 600000 - (j.elapsed || 0) - (this.now() - s.started) + (s.approvalTime || 0)),
+        );
+    };
+    arm();
     s.status = 'running';
     j.status = 'running';
     delete s.error;
@@ -285,6 +346,8 @@ class Scheduler {
     this.save(j);
     const check = () => {
       signal.throwIfAborted();
+      if (j.version === 2 && this.settings.autonomy === false)
+        throw wait('Autonomous execution is off. Enable it to resume.');
       if (j.project !== (this.settings.project || 'Default') || this.suspended)
         throw wait('Resume in the original project.');
       for (const k of registry[s.tool])
@@ -295,9 +358,13 @@ class Scheduler {
       if (this.settings.access === 'full') return Promise.resolve(true);
       return new Promise((resolve) => {
         const id = randomUUID();
+        clearTimeout(deadline);
+        const opened = this.now();
         const finish = (ok) => {
           if (!this.approvals.delete(id)) return;
           clearTimeout(timer);
+          s.approvalTime = (s.approvalTime || 0) + this.now() - opened;
+          arm();
           signal.removeEventListener('abort', deny);
           if (ok) {
             try {
@@ -320,6 +387,8 @@ class Scheduler {
     };
     try {
       check();
+      if (j.version === 2 && j.elapsed >= 600000)
+        throw wait('Active execution limit reached. Resume to extend.');
       if (j.follow && !j.reviewed) {
         if (!(await confirm('Continue this follow-up?', j.query))) {
           if (!signal.aborted) j.status = 'paused';
@@ -343,10 +412,30 @@ class Scheduler {
             },
             commit: () => {
               check();
+              if (s.committed) return;
+              if (
+                !this.store &&
+                !j.privateSession &&
+                this.settings.autonomy &&
+                ['send', 'mcp', 'monitor'].includes(s.tool)
+              )
+                throw wait('Unlock secure task storage before making external changes.');
+              s.operationId ||= randomUUID();
               s.committed = true;
-              this.save(j);
+              if (this.save(j) === false) {
+                delete s.committed;
+                throw wait('Checkpoint unavailable. Nothing was dispatched. Resume after restoring storage.');
+              }
             },
           });
+          if (s.tool === 'plan') {
+            check();
+            if (!Array.isArray(result?.expansion) || !result.expansion.length || j.steps.length !== 1)
+              throw wait('Plan changed. Please revise this request.');
+            validate([s, ...result.expansion]);
+            j.steps.push(...result.expansion);
+            delete result.expansion;
+          }
           if (result && hasSecret(JSON.stringify(result))) throw Error('A sensitive result was withheld.');
           if (result?.failed || result?.verified === false)
             throw Error(result.text || 'The result was not verified.');
@@ -361,6 +450,15 @@ class Scheduler {
           if (!result?.text || result.failed || result.verified === false)
             throw Error(result?.text || 'No verified result.');
           if (s.committed && s.tool === 'send') throw Error('No receipt. Check delivery first.');
+          if (
+            s.tool === 'mcp' &&
+            s.committed &&
+            (!result.verified || !result.evidence) &&
+            this.settings.autonomy
+          )
+            throw Error('No authoritative receipt.');
+          if (j.version === 2 && !s.evidence && s.tool !== 'ask')
+            throw wait('The expected outcome could not be verified.');
           s.output = result;
           s.status = 'completed';
           break;
@@ -399,6 +497,15 @@ class Scheduler {
             ? 'Check the connection.'
             : String(e.message).slice(0, 360);
     } finally {
+      clearTimeout(deadline);
+      if (j.version === 2) {
+        j.elapsed = (j.elapsed || 0) + Math.max(0, this.now() - s.started - (s.approvalTime || 0));
+        delete s.approvalTime;
+        if ((expired || j.elapsed >= 600000) && s.status === 'queued') {
+          s.status = 'waiting';
+          s.error = 'Active execution limit reached. Resume to extend.';
+        }
+      }
       delete s.stage;
       delete s.uncovered;
       this.active.delete(key);
@@ -468,9 +575,10 @@ class Scheduler {
     }
     if (this.running(j)) throw Error('Pause and wait for active steps to stop first.');
     if (op === 'edit') {
-      const revised = build(text, this.settings, this.mcp);
+      const revised = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
       const past = j.steps.filter(
         (s) =>
+          s.tool !== 'plan' &&
           s.status === 'completed' &&
           (s.tool !== 'recipient' ||
             j.steps.some((a) => a.tool === 'send' && a.data.person === s.id && a.status === 'completed')),
@@ -489,11 +597,16 @@ class Scheduler {
         revised.steps[s.id] = s;
       }
       delete j.amendment;
+      delete j.watch;
+      j.version = revised.version;
+      j.objective = revised.objective;
+      j.revision = (j.revision || 0) + 1;
       j.query = revised.query;
       j.steps = revised.steps;
       j.status = 'paused';
       j.reviewed = false;
     } else if (op === 'resume') {
+      if (j.elapsed >= 600000) j.elapsed = 0;
       for (const s of j.steps) {
         if (['waiting', 'failed'].includes(s.status) && !s.committed && (step === undefined || step === s.id))
           s.status = 'queued';

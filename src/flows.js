@@ -4,7 +4,7 @@ const { builtin, enabled } = require('./library');
 const { catalog, askText } = require('./models');
 const { localProfile } = require('./providers');
 const { unwrap } = require('./workspace');
-const { research, webMedia, publicUrl, rates, deposits } = require('./research');
+const { webMedia, publicUrl, rates, deposits } = require('./research');
 const media = require('./media');
 const { calculateSIP } = require('../ui/finance');
 const formats = { xlsx: 'xlsx', pptx: 'pptx', pdf: 'pdf', html: 'html', csv: 'csv' };
@@ -395,7 +395,11 @@ const result = (a, ctx, extra = '') => ({
   artifactId: a.id,
 });
 async function study(q, ctx, approve, deep, compare = false) {
-  const sources = await research(q, ctx, { canara: compare || /canara bank/i.test(q), compare, deep });
+  const sources = await require('./research').research(q, ctx, {
+    canara: compare || /canara bank/i.test(q),
+    compare,
+    deep,
+  });
   if (!sources.length)
     throw Error(
       'I could not verify a public source. Include a direct HTTPS link or enable browser search or Tavily.',
@@ -555,7 +559,7 @@ async function run(item, ctx, approve) {
           if (e.message === 'Cancelled.') throw e;
           signal.throwIfAborted();
         }
-      } else sources = await research(q, ctx, { canara: true, deep });
+      } else sources = await require('./research').research(q, ctx, { canara: true, deep });
       const terms = sources.find((s) => s.url === deposits);
       if (terms && /compounded quarterly/i.test(terms.excerpt))
         bank = sources.find((s) => s.url === rates)?.bankInfo;
@@ -674,6 +678,7 @@ async function run(item, ctx, approve) {
   signal.throwIfAborted();
   ctx.stage('Preparing the preview');
   editing = editing || item.refresh;
+  ctx.beforeSave?.(a);
   const saved = lib.save(a, editing ? current.id : undefined, editing ? current.version : undefined);
   await ctx.show(saved);
   signal.throwIfAborted();

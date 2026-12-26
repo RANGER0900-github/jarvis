@@ -202,6 +202,7 @@ class Agent {
     else if (arg.op === 'options') {
       if (!Object.hasOwn(modes, arg.mode)) throw Error('Choose a valid performance mode.');
       Object.assign(p, {
+        autonomy: arg.autonomy === undefined ? p.autonomy : arg.autonomy === 'on',
         jobMode: arg.mode,
         jobCalls: Math.min(100, Math.max(1, Math.floor(+arg.calls || 12))),
         jobTokens: Math.min(500000, Math.max(1000, Math.floor(+arg.tokens || 60000))),
@@ -338,11 +339,66 @@ class Agent {
     const { signal, check, commit, confirm, stage } = c;
     const p = this.settings,
       d = s.data;
-    const prior = j.steps.slice(0, s.id).filter((x) => x.group === s.group && x.status === 'completed');
+    if (s.tool === 'monitor') return require('./watches').start(j, s, c, this.queue);
+    if (s.tool === 'plan') {
+      const expansion = await require('./autonomy').expand(j, p, this.model(j, s, c), c);
+      return { text: 'Plan ready.', verified: true, evidence: 'Validated dependencies', expansion };
+    }
+    const prior = j.steps
+      .slice(0, s.id)
+      .filter(
+        (x) =>
+          (j.version === 2 ? x.id === (j.steps[d.source]?.data.price ?? d.source) : x.group === s.group) &&
+          x.status === 'completed',
+      );
     const last = prior.length
       ? { ...prior.at(-1).output, query: prior.at(-1).data.text || prior.at(-1).title }
       : undefined;
     const library = new Library(this.workspace);
+    if (s.tool === 'synthesis') {
+      const sources = new Map(),
+        bodies = [],
+        numbers = new Map();
+      for (const id of d.inputs) {
+        const ref = j.steps[id]?.output;
+        if (!ref?.artifactId || !s.deps.includes(id))
+          throw wait('Source missing. Refresh the research first.');
+        const a = library.select(ref.artifactId);
+        if (a.version !== ref.version) throw wait('Sources changed. Please review the latest version.');
+        for (const source of a.sources || []) {
+          if (!sources.has(source.url)) numbers.set(source.url, sources.size + 1);
+          sources.set(source.url, source);
+        }
+        const body = (a.body || '').replace(/\[(\d+)\]/g, (match, num) => {
+          const n = numbers.get(a.sources?.[Number(num) - 1]?.url);
+          return n ? '[' + n + ']' : match;
+        });
+        bodies.push(a.title + '\n' + body);
+      }
+      if (!sources.size) throw wait('No sources available to combine.');
+      if (sources.size > 80) throw wait('More than 80 sources. Split the report to keep citations intact.');
+      const rows = [...sources.values()];
+      check();
+      commit();
+      const a = library.save({
+        kind: 'research',
+        title: 'Research summary',
+        method: 'Combined source extracts and reports · Check citations',
+        request: d.instruction,
+        body: bodies.join('\n\n').slice(0, 50000),
+        sources: rows,
+        table: [
+          ['Source', 'Findings', 'Checked', 'URL'],
+          ...rows.map((r) => [r.title || r.url, (r.excerpt || '').slice(0, 640), r.checked || '', r.url]),
+        ],
+      });
+      return {
+        text: rows.length + ' sources combined.',
+        private: true,
+        artifactId: a.id,
+        version: a.version,
+      };
+    }
     if (s.tool === 'mcp') {
       if (!this.mcp) throw wait('MCP is unavailable.');
       return this.mcp.run(j, s, c, this.model(j, s, c), library);
@@ -552,6 +608,8 @@ class Agent {
         return { url: f.url, text: 'Verified public link.' };
       }
       const step = j.steps[d.price];
+      if (step.output.referenceOnly && j.version === 2)
+        throw wait('No listing verified. Please choose a specific product.');
       if (step.output.referenceOnly) return { text: 'Sources saved. No price verified.' };
       if (
         step.index === undefined &&
@@ -630,11 +688,27 @@ class Agent {
       (s.tool === 'research'
         ? { scope: 'studio', op: 'research', title: s.title, query: d.query, format: d.format }
         : contextual(plan(command, p.provider, j.language), command, { library, browser }));
+    if (
+      j.version === 2 &&
+      d.action &&
+      (item.scope !== d.scope || (item.action?.op || item.action?.kind) !== d.action)
+    )
+      throw wait('The target action changed. Please revise this step.');
     if (s.tool === 'research') {
       item.query = require('./revisions').revisedQuery(item.query, s.revisions);
       if (d.compare) item.query += ' · ' + d.compare;
     }
-    if (s.tool === 'research' && d.deep) ctx.settings = { ...p, researchMode: 'deep' };
+    if (s.tool === 'research' && d.deep) {
+      ctx.settings = Object.assign(Object.create(p), { researchMode: 'deep' });
+      ctx.beforeSave = (a) => {
+        check();
+        const found = new Set((a.sources || []).map((x) => x.url)).size;
+        if (d.minSources && found < d.minSources)
+          throw wait(
+            'Found ' + found + ' of ' + d.minSources + ' required sources. Retry or revise the request.',
+          );
+      };
+    }
     if (s.tool === 'ask' && item.scope !== 'model') throw wait('Review this request as a separate task.');
     if (
       s.tool === 'command' &&
@@ -669,8 +743,10 @@ class Agent {
           const activeBrowser = item.scope === 'browser' && session;
           const before = activeBrowser && new Set(browser.context.pages());
           if (
-            !['read', 'list', 'search', 'time', 'weather'].includes(args[0]?.kind) &&
-            !['read', 'list'].includes(args[0]?.op)
+            !['read', 'list', 'search', 'time', 'date', 'calculate', 'convert', 'weather'].includes(
+              args[0]?.kind,
+            ) &&
+            !['read', 'list', 'controls', 'fields', 'tables'].includes(args[0]?.op)
           )
             commit();
           const result = await original.run(...args);
@@ -693,6 +769,15 @@ class Agent {
     if (item.scope === 'browser' && !item.question && result.verified !== true)
       throw wait('Unable to verify browser action. ' + result.text);
     const { target, extract, ...output } = result;
+    if (
+      item.scope === 'utility' &&
+      ['calculate', 'convert'].includes(item.action.kind) &&
+      result.text === item.action.text &&
+      !result.failed
+    ) {
+      output.verified = true;
+      output.evidence = 'local calculation result';
+    }
     if (['workspace', 'desktop', 'vision', 'utility', 'browser'].includes(item.scope)) output.private = true;
     if (output.artifactId) {
       const a = library.active;

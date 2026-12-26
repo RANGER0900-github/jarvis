@@ -226,10 +226,11 @@ test(
       await original.evaluate(() =>
         document.body.insertAdjacentHTML(
           'afterbegin',
-          '<a href="/promo">Sponsored</a><button aria-label="Filter"></button><table><tr><td>Price</td><td>65000</td></tr></table>',
+          '<a href="/promo">Sponsored</a><input aria-label="City" value="Delhi" required><input type="password" aria-label="Secret"><input autocomplete="one-time-code" value="123"><button aria-label="Filter"></button><table><tr><td>Price</td><td>65000</td></tr></table>',
         ),
       );
       assert.match((await run('list controls')).detail, /Filter/);
+      assert.deepEqual((await run('list form fields')).rows, [['text', 'City', 'required']]);
       assert.deepEqual((await run('read tables')).rows, [['Price', '65000']]);
       const follow = await browser.prepare(parseBrowser('open the second link'));
       assert.equal(follow.preview, 'Help\nhttps://example.com/help');

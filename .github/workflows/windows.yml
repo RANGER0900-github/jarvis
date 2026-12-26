@@ -27,7 +27,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js
+      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js
   windows:
     outputs:
       tag: ${{ steps.bundle.outputs.tag }}
@@ -59,6 +59,7 @@ jobs:
       - name: Run the standard test suite
         run: npm test
       - run: node test/memory-benchmark.js
+      - run: node test/autonomy-benchmark.js
       - name: Stress-test MCP routing and recovery
         run: node --test test/mcp-stress.js
       - name: Test setup, Windows key storage, sample playback and compact panel

@@ -521,6 +521,7 @@
   $('archive').onclick = onAction;
   // A delayed details toggle can overwrite the user's first selection.
   window.loadUsageLimits = () => {
+    $('jobOptions').elements.namedItem('autonomy').value = snapshot.prefs.autonomy ? 'on' : 'off';
     for (const [name, key] of Object.entries({ mode: 'jobMode', calls: 'jobCalls', tokens: 'jobTokens' }))
       $('jobOptions').elements.namedItem(name).value = snapshot.prefs[key];
   };

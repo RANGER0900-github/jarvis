@@ -61,6 +61,9 @@ async function verify() {
     assert.equal(JSON.parse(asar.extractFile(archive, 'package.json')).version, version);
     for (const file of [
       'src/main.js',
+      'src/autonomy.js',
+      'src/capabilities.js',
+      'src/watches.js',
       'src/memory.js',
       'src/semantic.js',
       'ui/memory.js',
