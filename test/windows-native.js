@@ -49,7 +49,12 @@ async function testNative() {
     Initialize-Apps
     $h=[IntPtr]${handle}
     $el=[Windows.Automation.AutomationElement]::FromHandle($h)
-    $writer.WriteLine((ConvertTo-Json -Compress -InputObject @{name=$el.Current.Name;offscreen=$el.Current.IsOffscreen;foreground=([AppDesk]::GetForegroundWindow() -eq $h);interactive=[Environment]::UserInteractive;childCount=$el.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition).Count}))
+    $controls=$el.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+    $meta=@(for($n=0;$n -lt $controls.Count;$n++){
+      $current=$controls[$n].Current
+      [string]$current.ControlType.Id+' enabled='+$current.IsEnabled+' offscreen='+$current.IsOffscreen+' password='+$current.IsPassword+' labelLength='+$current.Name.Length
+    })
+    $writer.WriteLine((ConvertTo-Json -Compress -InputObject @{meta=$meta;name=$el.Current.Name;offscreen=$el.Current.IsOffscreen;foreground=([AppDesk]::GetForegroundWindow() -eq $h);interactive=[Environment]::UserInteractive;childCount=$el.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition).Count}))
     `;
     const execute = (script, request) =>
       JSON.parse(

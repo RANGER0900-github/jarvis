@@ -109,7 +109,9 @@ function Open-Registered($shell) {
 }
 function App-Windows {
     $root=[Windows.Automation.AutomationElement]::RootElement
-    $wins=@(foreach ($el in $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)) {
+    $windows=$root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
+    $wins=@(for ($index=0;$index -lt $windows.Count;$index++) {
+        $el=$windows[$index]
         try {
             $info=$el.Current
             if (!$info.NativeWindowHandle -or !$info.Name -or $info.IsPassword -or ($info.IsOffscreen -and ![AppDesk]::IsIconic([IntPtr]$info.NativeWindowHandle))) {continue}
@@ -187,18 +189,21 @@ function App-Controls {
     $name=(Get-Process -Id $b.owner).ProcessName
     if ($name -match '^(cmd|powershell(?:_ise)?|pwsh|WindowsTerminal|conhost|mintty|OpenConsole|Jarvis|CredentialUIBroker|consent)$') {Stop-Request 'Select a regular app window.'}
     $root=[Windows.Automation.AutomationElement]::FromHandle($h)
-    $roles=@{Edit='field';ComboBox='field';MenuItem='menu';TabItem='tab';Button='button';CheckBox='checkbox';ListItem='item';TreeItem='item';RadioButton='item';Hyperlink='link';SplitButton='button'}
+    # UIA ControlType IDs are stable across display languages and providers.
+    $roles=@{50004='field';50003='field';50011='menu';50019='tab';50000='button';50002='checkbox';50007='item';50024='item';50013='item';50005='link';50031='button'}
     $isList=$req.op -eq 'inspectApp'
     $condition=[Windows.Automation.Condition]::TrueCondition
     if (!$isList) {
         $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$req.value,[Windows.Automation.PropertyConditionFlags]::IgnoreCase)
     }
     $rows=[Collections.Generic.List[string]]::new()
-    $matchesFound=@(foreach ($el in $root.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
+    $elements=$root.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)
+    $matchesFound=@(for ($index=0;$index -lt $elements.Count;$index++) {
+        $el=$elements[$index]
         try {
             $info=$el.Current
             if ($info.IsPassword -or $info.IsOffscreen -or !$info.IsEnabled -or !$info.Name -or $info.Name.Length -gt 120) {continue}
-            $role=$roles[$info.ControlType.ProgrammaticName.Split('.')[-1]]
+            $role=$roles[[int]$info.ControlType.Id]
             if (!$role -or $info.Name -match 'password|passcode|secret|token|one.time|\b(otp|pin|cvv)\b') {continue}
             if ($isList) {
                 if ($info.Name -match '[\x00-\x1f]') {continue}
@@ -208,7 +213,7 @@ function App-Controls {
         } catch {continue}
     })
     Check-Active $b
-    if ($isList) {return Summary ($name+' controls') $rows}
+    if ($isList) {return Summary ($name+' controls') ($rows.ToArray())}
     if ($matchesFound.Count -ne 1) {Stop-Request 'I need one enabled control with that exact label. Say "list app controls".'}
     $el=$matchesFound[0]
     $id=$el.GetRuntimeId()
