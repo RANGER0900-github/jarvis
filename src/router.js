@@ -72,7 +72,7 @@ function plan(input, provider = 'offline', language = 'english') {
     .trim();
   if (hasSecret(input)) return hint('This looks like a credential. Use the masked field in Connections.');
   const localApp = require('./windows-apps').parse(input);
-  if (localApp && localApp.op === 'inspectApp')
+  if (localApp && ['inspectApp', 'control', 'folderItems'].includes(localApp.op))
     return { scope: 'desktop', action: localApp, title: localApp.title, confirm: localApp.confirm };
   const notepad = /^notepad me(?:in)? (.+) (?:likho|type karo)$/i.exec(input);
   if (notepad) input = 'type in Notepad: ' + notepad[1];

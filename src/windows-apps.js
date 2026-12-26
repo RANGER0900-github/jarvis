@@ -44,8 +44,19 @@ function installed(text) {
   return local('activate', 'Open ' + name, { value: name, alternative, confirm: 'Open ' + name + '?' });
 }
 function parse(text) {
-  const q = text.trim().replace(/[.?!]+$/, '');
+  let q = text.trim().replace(/[.?!]+$/, '');
   let m;
+  if (
+    (m = q.match(/^(?:search|filter) (?:this folder|explorer|the current folder) (?:for|by) (.{1,100})$/i)) &&
+    !/[\p{C}]/u.test(m[1])
+  )
+    return local('folderItems', 'Filter current Explorer folder', { value: m[1] });
+  q = q
+    .replace(/^(?:turn on|enable) (.+) in this app$/i, 'check checkbox $1')
+    .replace(/^(?:turn off|disable) (.+) in this app$/i, 'uncheck checkbox $1')
+    .replace(/^(?:go to|choose|select) (?:the )?(.+?) tab in this app$/i, 'select tab $1')
+    .replace(/^(?:focus|go to) (?:the )?(.+?) field in this app$/i, 'focus field $1');
+
   if (
     /^(?:(?:show|list|which|what) (?:my |all )?(?:windows |installed |installed windows )?apps(?: are installed)?|installed apps dikhao)$/i.test(
       q,
@@ -84,4 +95,29 @@ function parse(text) {
   }
   return null;
 }
-module.exports = { native, changing, parse, installed };
+// Offer examples only from observed labels. Never execute text supplied by the window.
+function guide(result) {
+  const suggestions = new Set();
+  const verbs = {
+    field: 'Focus',
+    item: 'Select',
+    tab: 'Select',
+    menu: 'Expand',
+    button: 'Click',
+    checkbox: 'Check',
+  };
+  for (const row of (result.detail || '').split(/\r?\n/)) {
+    const m = /^(field|item|tab|menu|button|checkbox) ([\p{L}\p{N}][\p{L}\p{N} -]{0,39})$/u.exec(row);
+    if (!m || /\b(delete|remove|send|pay|submit|order|buy|install|close|and|then)\b/i.test(m[2])) continue;
+    const role = m[1] === 'button' ? '' : m[1] + ' ';
+    suggestions.add(verbs[m[1]] + ' ' + role + m[2]);
+    if (suggestions.size >= 4) break;
+  }
+  return suggestions.size
+    ? {
+        ...result,
+        detail: 'Try saying\n' + [...suggestions].join('\n') + '\n\nVisible controls\n' + result.detail,
+      }
+    : result;
+}
+module.exports = { native, changing, parse, installed, guide };

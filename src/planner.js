@@ -181,7 +181,7 @@ function build(raw, settings = {}, mcp) {
       )
         t = 'List folder contents';
     }
-    const external = mcp?.match(t);
+    const external = require('./windows-apps').parse(t) ? null : mcp?.match(t);
     if (external) {
       source = add(
         'mcp',

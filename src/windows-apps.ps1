@@ -61,7 +61,7 @@ function Summary($heading,$lines) {
     $rows=@($lines | Select-Object -First 120)
     if (!$rows.Count) { Stop-Request 'No matching visible items. Some Windows apps do not expose accessible controls.' }
     $detail=($rows -join [Environment]::NewLine)
-    return @{text=$heading+'. '+(($rows | Select-Object -First 4) -join ', ');detail=$detail.Substring(0,[Math]::Min(14000,$detail.Length));verified=$true;evidence='local Windows inventory';private=$true}
+    return @{text=$heading+'. Showing '+$rows.Count+' items.';detail=$detail.Substring(0,[Math]::Min(14000,$detail.Length));verified=$true;evidence='local Windows inventory';private=$true}
 }
 function Registered-Apps($shell) {
     $folder=$shell.NameSpace('shell:AppsFolder')
@@ -120,6 +120,15 @@ function App-Windows {
             [pscustomobject]@{name=$name;title=$title;label=$label;handle=$info.NativeWindowHandle;owner=$info.ProcessId}
         } catch {continue}
     })
+    # Some Windows hosts expose a main HWND without an accessible UIA desktop tree.
+    if (!$wins.Count) {
+        $wins=@(foreach ($proc in Get-Process) {
+            try {
+                if (!$proc.MainWindowHandle.ToInt64() -or !$proc.MainWindowTitle -or $proc.ProcessName -in 'Jarvis','ShellExperienceHost','SearchHost') {continue}
+                [pscustomobject]@{name=$proc.ProcessName;title=$proc.MainWindowTitle;label=$proc.ProcessName;handle=$proc.MainWindowHandle.ToInt64();owner=$proc.Id}
+            } catch {continue}
+        })
+    }
     if ($req.op -eq 'windows') {return Summary 'Open windows' ($wins | ForEach-Object {$_.name+' - '+$_.title})}
     $found=@($wins | Where-Object {$_.title -eq $req.value})
     if (!$found.Count) {$found=@($wins | Where-Object {$_.name -eq $req.value -or $_.label -eq $req.value -or ($req.value -eq 'File Explorer' -and $_.name -eq 'explorer')})}
@@ -159,9 +168,12 @@ function Explorer($shell) {
             }
             Check-Active $b
             $before=$tab.Document.Folder.Self.Path
-            $names=@($tab.Document.Folder.Items() | Select-Object -First 120 | ForEach-Object {$_.Name})
+            $names=@($tab.Document.Folder.Items() | Where-Object {
+                !$req.value -or $_.Name.IndexOf($req.value,[StringComparison]::OrdinalIgnoreCase) -ge 0
+            } | Select-Object -First 120 | ForEach-Object {$_.Name})
             Check-Active $b
             if ($before -ne $tab.Document.Folder.Self.Path) {Stop-Request 'Folder changed.'}
+            if (!$names.Count) {return @{verified=$true;text='No matching items in the current folder.';private=$true;evidence='Explorer folder inventory'}}
             return Summary 'Current folder' $names
         }
         if (!$path) {break}
@@ -189,6 +201,7 @@ function App-Controls {
             $role=$roles[$info.ControlType.ProgrammaticName.Split('.')[-1]]
             if (!$role -or $info.Name -match 'password|passcode|secret|token|one.time|\b(otp|pin|cvv)\b') {continue}
             if ($isList) {
+                if ($info.Name -match '[\x00-\x1f]') {continue}
                 $rows.Add($role+' '+$info.Name)
                 if ($rows.Count -ge 100) {break}
             } elseif ($req.role -eq 'control' -or $req.role -eq $role -or ($req.role -in 'file','folder' -and $role -eq 'item' -and $name -eq 'explorer')) {$el}

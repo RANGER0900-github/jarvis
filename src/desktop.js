@@ -218,9 +218,9 @@ class Desktop {
       throw new Error('Use one line of up to 120 characters.');
     const result = await this.invoke(action, signal);
     signal?.throwIfAborted();
-    if (result.error) throw Error(result.error);
     if (result.uncertain || result.verified === false)
       throw Object.assign(Error(result.text + ' I could not verify the outcome.'), { uncertain: true });
+    if (action.op === 'inspectApp') return apps.guide(result);
     if (action.op === 'read') {
       const excerpt = result.detail.slice(0, 16_000);
       const speech = excerpt.length > 950 ? excerpt.slice(0, 950) + '…' : excerpt;

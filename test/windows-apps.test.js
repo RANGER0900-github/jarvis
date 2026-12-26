@@ -150,3 +150,25 @@ test(
     );
   },
 );
+test('Explorer filtering is local, and observed labels can suggest commands without executing them', async () => {
+  const item = plan('search this folder for invoices', 'gemini');
+  assert.equal(item.scope, 'desktop');
+  assert.equal(item.action.value, 'invoices');
+  assert.equal(plan('enable Wrap text in this app').action.verb, 'check');
+  assert.equal(plan('go to Home tab in this app').action.verb, 'select');
+  const desktop = new Desktop();
+  let calls = 0;
+  desktop.invoke = async () => {
+    calls++;
+    return {
+      verified: true,
+      text: 'Controls',
+      detail: 'field Search\nbutton Delete\ntab Home\nbutton Save and send',
+    };
+  };
+  const result = await desktop.run(plan('what can you do here').action);
+  assert.match(result.detail, /Focus field Search/);
+  assert.match(result.detail, /Select tab Home/);
+  assert.doesNotMatch(result.detail, /Click Delete|Click Save and send/);
+  assert.equal(calls, 1);
+});
