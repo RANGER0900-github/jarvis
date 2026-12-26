@@ -26,6 +26,25 @@ public static class AppDesk {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int op);
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h,StringBuilder s,int max);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr w,IntPtr l,uint flags,uint ms,out IntPtr result);
+    // Some providers report classic controls as generic panes. Only recognize
+    // native automatic checkboxes, never infer a control type from its text.
+    public static bool IsCheck(IntPtr parent, IntPtr child) {
+        if(child==IntPtr.Zero || !IsChild(parent,child)) return false;
+        var s=new StringBuilder(256);
+        GetClassName(child,s,256);
+        return s.ToString().Equals("Button",StringComparison.OrdinalIgnoreCase) && (GetWindowLong(child,-16)&15)==3;
+    }
+    public static string CheckState(IntPtr parent, IntPtr child,bool click) {
+        IntPtr result;
+        if (!IsCheck(parent,child) || GetForegroundWindow()!=parent ||
+            SendMessageTimeout(child,click?0xf5u:0xf0u,IntPtr.Zero,IntPtr.Zero,2,750,out result)==IntPtr.Zero)
+            throw new InvalidOperationException("Checkbox unavailable.");
+        return result.ToInt64()==0?"Off":result.ToInt64()==1?"On":"Indeterminate";
+    }
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     private static extern int GetApplicationUserModelId(IntPtr handle,ref uint n,StringBuilder s);
     public static string AppId(IntPtr handle) {
@@ -204,6 +223,7 @@ function App-Controls {
             $info=$el.Current
             if ($info.IsPassword -or $info.IsOffscreen -or !$info.IsEnabled -or !$info.Name -or $info.Name.Length -gt 120) {continue}
             $role=$roles[[int]$info.ControlType.Id]
+            if (!$role -and [AppDesk]::IsCheck($h,[IntPtr]$info.NativeWindowHandle)) {$role='checkbox'}
             if (!$role -or $info.Name -match 'password|passcode|secret|token|one.time|\b(otp|pin|cvv)\b') {continue}
             if ($isList) {
                 if ($info.Name -match '[\x00-\x1f]') {continue}
@@ -219,6 +239,8 @@ function App-Controls {
     $id=$el.GetRuntimeId()
     if (!$id) {Stop-Request 'No stable control identity.'}
     $target=@{app=$name;window=$b.window;owner=$b.owner;identity=($id -join ',');label=$el.Current.Name;title=$root.Current.Name}
+    $native=$false
+    $child=[IntPtr]$el.Current.NativeWindowHandle
     $pattern=$null
     switch ($req.verb) {
         'focus' {if (!$el.Current.IsKeyboardFocusable) {Stop-Request 'This control cannot receive focus.'}}
@@ -226,8 +248,13 @@ function App-Controls {
             if (!$el.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) {Stop-Request 'This item does not support selection.'}
         }
         {$_ -in 'check','uncheck'} {
-            if (!$el.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) {Stop-Request 'This item cannot be toggled.'}
-            $target.state=[string]$pattern.Current.ToggleState
+            if ($el.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) {
+                $target.state=[string]$pattern.Current.ToggleState
+            } elseif ([AppDesk]::IsCheck($h,$child)) {
+                $native=$true
+                $target.state=[AppDesk]::CheckState($h,$child,$false)
+                $target.child=$child.ToInt64()
+            } else {Stop-Request 'This item cannot be toggled.'}
             if ($target.state -eq 'Indeterminate') {Stop-Request 'The checkbox has a mixed state.'}
             $desired=if ($req.verb -eq 'check') {'On'} else {'Off'}
         }
@@ -245,7 +272,9 @@ function App-Controls {
     switch ($req.verb) {
         'focus' {$el.SetFocus()}
         'select' {if (!$pattern.Current.IsSelected) {$pattern.Select()}}
-        {$_ -in 'check','uncheck'} {if ($target.state -ne $desired) {$pattern.Toggle()}}
+        {$_ -in 'check','uncheck'} {if ($target.state -ne $desired) {
+            if ($native) {$null=[AppDesk]::CheckState($h,$child,$true)} else {$pattern.Toggle()}
+        }}
         'expand' {if ($target.state -ne $desired) {$pattern.Expand()}}
         'collapse' {if ($target.state -ne $desired) {$pattern.Collapse()}}
     }
@@ -255,10 +284,10 @@ function App-Controls {
         $ok=switch ($req.verb) {
             'focus' {$el.Current.HasKeyboardFocus}
             'select' {$pattern.Current.IsSelected}
-            {$_ -in 'check','uncheck'} {[string]$pattern.Current.ToggleState -eq $desired}
+            {$_ -in 'check','uncheck'} {if ($native) {[AppDesk]::CheckState($h,$child,$false) -eq $desired} else {[string]$pattern.Current.ToggleState -eq $desired}}
             default {[string]$pattern.Current.ExpandCollapseState -eq $desired}
         }
-        if ($ok) {return @{verified=$true;evidence='UI Automation state';text=$req.title+' - verified in '+$name+'.';binding=$b}}
+        if ($ok) {return @{verified=$true;evidence='Windows control state';text=$req.title+' - verified in '+$name+'.';binding=$b}}
     }
     return @{uncertain=$true;text='Check the control state.'}
 }

@@ -17,12 +17,16 @@ Add-Type -OutputAssembly $env:FIXTURE -OutputType WindowsApplication -Referenced
 using System;
 using System.Windows.Forms;
 public class Host {
+ [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ static extern IntPtr CreateWindowEx(int ex,string cls,string title,int style,int x,int y,int w,int h,IntPtr parent,IntPtr id,IntPtr instance,IntPtr param);
+ [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr handle);
  [STAThread] public static void Main(){
   var f = new Form {Text="Jarvis test window", Width=420, Height=220, TopMost=true};
   f.Controls.Add(new TextBox{AccessibleName="Subject",Text="Private test data",Width=200,Left=20,Top=10});
-  f.Controls.Add(new CheckBox{AccessibleName="Wrap text",Text="Wrap text",Width=180,Left=20,Top=70});
+  // Use a real Win32 automatic checkbox inside a WinForms host.
   f.Controls.Add(new TextBox{AccessibleName="Password",UseSystemPasswordChar=true,Left=20,Top=110});
-  f.Shown += delegate { f.Activate(); System.IO.File.WriteAllText(Application.ExecutablePath+".hwnd", f.Handle.ToInt64().ToString()); };
+  f.Shown += delegate { var box=CreateWindowEx(0,"BUTTON","Wrap text",0x50010003,20,68,160,32,f.Handle,(IntPtr)102,IntPtr.Zero,IntPtr.Zero);
+  f.Activate(); SetFocus(box); System.IO.File.WriteAllText(Application.ExecutablePath+".hwnd", f.Handle.ToInt64().ToString()); };
   Application.Run(f);
  }
 }
@@ -96,7 +100,7 @@ async function testNative() {
       'check checkbox Wrap text',
       'check checkbox Wrap text',
       'uncheck checkbox Wrap text',
-      ...(state.foreground ? ['focus field Subject'] : []),
+      ...(state.foreground && state.meta.some(s=>s.startsWith('50004 ')) ? ['focus field Subject'] : []),
     ])
       assert.equal((await run(q)).verified, true);
     await assert.rejects(run('focus field Password'));
