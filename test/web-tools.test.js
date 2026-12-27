@@ -16,7 +16,7 @@ const fixture = `<title>Directory</title><h1>Applications</h1><label>City<input 
 <label>Country<select><option>England</option><option>Canada</option></select></label>
 <input type="password" aria-label="Sensitive"><input autocomplete="one-time-code" aria-label="Verify">
 <input aria-label="News" type="checkbox"><button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true')">Filters</button>
-<button>Delete</button><button>Next</button><button>Next</button>
+<button onclick="document.body.append('Updated')">Idle</button><button>Delete</button><button>Next</button><button>Next</button>
 <div id="shadow"></div><iframe src="/child"></iframe><iframe src="https://other.example.org/child"></iframe>
 <script>document.getElementById('shadow').attachShadow({mode:'open'}).innerHTML='<input aria-label="Colour">'</script>`;
 const route = async (r) =>
@@ -105,6 +105,7 @@ test(
     assert.ok((await run('check page checkbox News')).verified);
     assert.ok((await run('check page checkbox News')).verified);
     assert.ok((await run('click button Filters')).verified);
+    assert.equal((await run('click button Idle')).verified, false);
     await assert.rejects(run('click button Next'), /Several/);
     await assert.rejects(run('click button Delete'), /sensitive/);
     await assert.rejects(run('fill field Sensitive with hi'), /visible/);

@@ -806,6 +806,7 @@ class Browser {
 
   async start() {
     if (this.context) return this.context;
+    if (this.profiles.size) return (this.context = this.profiles.values().next().value);
     if (!this.starting)
       this.starting = this.launch().finally(() => {
         this.starting = null;

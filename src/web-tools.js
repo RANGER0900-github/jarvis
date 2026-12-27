@@ -118,6 +118,8 @@ class WebTools {
   }
   reset() {
     this.pending = new WeakMap();
+    for (const dispose of this.disposers || []) dispose();
+    this.disposers = new Set();
     this.handles = new WeakMap();
     this.bridge?.close();
     this.bridge = null;
@@ -135,13 +137,19 @@ class WebTools {
     if (!h) {
       h = await page.evaluateHandle(lens);
       this.handles.set(page, h);
-      const clear = (frame) => {
-        if (frame === page.mainFrame()) {
-          this.handles.delete(page);
-          page.off('framenavigated', clear);
-          void h.dispose().catch(() => {});
-        }
+      const disposers = this.disposers;
+      const dispose = () => {
+        disposers.delete(dispose);
+        this.handles.delete(page);
+        page.off('framenavigated', clear);
+        page.off('close', dispose);
+        void h.dispose().catch(() => {});
       };
+      const clear = (frame) => {
+        if (frame === page.mainFrame()) dispose();
+      };
+      disposers.add(dispose);
+      page.once('close', dispose);
       page.on('framenavigated', clear);
     }
     return h;
@@ -169,7 +177,15 @@ class WebTools {
       url = page?.url();
     const info = await this.send(
       page,
-      { mode: 'prepare', op: a.op, index: a.index, value: a.value, label: a.label, role: a.role, id },
+      {
+        mode: 'prepare',
+        op: a.op,
+        index: a.index,
+        value: a.op === 'choose' ? a.value : undefined,
+        label: a.label,
+        role: a.role,
+        id,
+      },
       signal,
     );
     const next = {
@@ -179,7 +195,13 @@ class WebTools {
         .filter(Boolean)
         .join('\n'),
     };
-    this.pending.set(next, { id, page, url, expires: Date.now() + 60000 });
+    this.pending.set(next, {
+      id,
+      page,
+      url,
+      value: a.op === 'fill' ? a.value : undefined,
+      expires: Date.now() + 60000,
+    });
     return next;
   }
   async run(a, signal, stage) {
@@ -212,7 +234,7 @@ class WebTools {
         throw Error('The approved tab changed or expired. Inspect again.');
       const { page, id, url } = token;
       try {
-        return await this.send(page, { mode: 'apply', id }, signal);
+        return await this.send(page, { mode: 'apply', id, value: token.value }, signal);
       } catch (e) {
         signal?.throwIfAborted();
         if (

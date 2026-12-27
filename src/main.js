@@ -2627,8 +2627,14 @@ function init() {
     if (fs.lstatSync(folder).isSymbolicLink()) throw Error('Use a regular extension directory.');
     for (const name of ['manifest.json', 'popup.html', 'popup.js', 'worker.js', 'receiver.js', 'lens.js']) {
       const file = path.join(folder, name);
-      if (fs.existsSync(file)) fs.unlinkSync(file);
-      fs.writeFileSync(file, fs.readFileSync(path.join(root, 'src', 'companion', name)), { flag: 'wx' });
+      const bytes = fs.readFileSync(path.join(root, 'src', 'companion', name));
+      if (fs.existsSync(file)) {
+        const stat = fs.lstatSync(file);
+        if (!stat.isFile()) throw Error('Use regular extension files.');
+        if (stat.size === bytes.length && fs.readFileSync(file).equals(bytes)) continue;
+        fs.unlinkSync(file);
+      }
+      fs.writeFileSync(file, bytes, { flag: 'wx' });
     }
     let code;
     const clear = () => {
@@ -2643,6 +2649,7 @@ function init() {
       clipboard.writeText(code);
       await shell.openPath(folder);
       signal?.throwIfAborted();
+      if (!allowed()) throw Error('Pairing unavailable.');
       return bridge;
     } catch (err) {
       bridge.close();

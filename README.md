@@ -1,5 +1,7 @@
 # Jarvis for Windows
 
+**[Jarvis 7.3 · Browser control](docs/browser.md)** · [Windows preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v7.3.0)
+
 **[Jarvis 7.2 · Windows apps and controls](docs/windows-apps.md)** · [Windows preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v7.2.0)
 
 **[Jarvis 7.1 · Autonomous Intelligence preview](docs/autonomy.md)** · [Windows downloads](https://github.com/RANGER0900-github/jarvis/releases/tag/v7.1.0)

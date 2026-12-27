@@ -4,7 +4,7 @@ function pageLens() {
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const failure = (text) => ({ error: text });
   const sensitive =
-    /pass(word|code|key)|one.time|\botp\b|secret|token|credit.?card|card.?number|cc-|\b(pin|cvc|cvv|ssn|captcha|iban|2fa)\b|security code|authenticator|verification code|recovery (code|phrase)|api.?key/i;
+    /pass(word|code|key)|one.time|\botp\b|secret|token|bank.?account|account.?number|routing.?number|credit.?card|card.?number|cc-|\b(pin|cvc|cvv|ssn|captcha|iban|2fa)\b|security code|authenticator|verification code|recovery (code|phrase)|api.?key/i;
   const manual =
     /\b(pay|order|purchase|confirm|submit|transfer|delete|remove|subscribe|sign in|log in|sign up|send|post|publish|buy|checkout|allow|accept|authorize|agree|install|download|upload|permission|consent|terms|privacy policy|grant)\b/i;
   const visible = (e) => {
@@ -21,7 +21,7 @@ function pageLens() {
   };
   function inspect(e) {
     const tag = e.localName,
-      type = (e.type || '').toLowerCase();
+      type = String(e.type || '').toLowerCase();
     let role = { select: 'dropdown', textarea: 'field', summary: 'button', button: 'button', a: 'link' }[tag];
     if (tag === 'input')
       role = ['checkbox', 'radio'].includes(type)
@@ -114,7 +114,6 @@ function pageLens() {
           .map((o) => [o.label, o.value, o.disabled]),
     ]);
   }
-  const text = () => clean(document.title) + ' ' + (document.body?.innerText || '').slice(0, 15000);
   function target(a) {
     const rows = scan();
     if (a.index) {
@@ -177,7 +176,7 @@ function pageLens() {
     )
       return failure('Choose one available option from “inspect page”.');
     pending = { a, e, url: location.href, signature: fingerprint(e), until: Date.now() + 60000 };
-    return { name, role, host: location.host, replacing: role === 'field' && !!e.value };
+    return { name, role, host: location.host, replacing: ['fill', 'clear'].includes(a.op) && !!e.value };
   }
   function valid(id) {
     if (
@@ -208,19 +207,23 @@ function pageLens() {
     }
     return false;
   }
-  async function apply(id) {
+  async function apply(id, value) {
     if (!valid(id)) return failure('Page, field or tab changed. Inspect again.');
     const { a, e } = pending,
       win = e.ownerDocument.defaultView;
     e.scrollIntoView({ block: 'center', behavior: 'instant' });
     if (!valid(id) || !unobscured(e)) return failure('Control covered or changed. Review the page.');
     pending = null;
-    const prev = text(),
-      state = () =>
+    const state = () =>
         [
           e.getAttribute('aria-expanded'),
           e.getAttribute('aria-pressed'),
           e.parentElement?.open,
+          e.disabled,
+          e.getAttribute('aria-disabled'),
+          e.getAttribute('aria-label'),
+          e.innerText,
+          e.getRootNode().getElementById(e.getAttribute('aria-controls') || '')?.hidden,
           location.href,
         ].join('|'),
       prior = state();
@@ -231,7 +234,7 @@ function pageLens() {
     } else if (a.op === 'reveal') check = () => unobscured(e);
     else if (a.op === 'press') {
       e.click();
-      check = () => state() !== prior || text() !== prev;
+      check = () => state() !== prior;
     } else if (['check', 'uncheck'].includes(a.op)) {
       expected = a.op === 'check';
       if (e.checked !== expected || e.indeterminate) e.click();
@@ -246,7 +249,7 @@ function pageLens() {
         e.selectedIndex = expected.index;
         check = () => e.isConnected && e.selectedOptions[0] === expected;
       } else {
-        expected = a.op === 'clear' ? '' : a.value;
+        expected = a.op === 'clear' ? '' : value;
         const proto =
           e.localName === 'textarea' ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, expected);
@@ -272,7 +275,7 @@ function pageLens() {
     if (document.hidden || !/^https?:$/.test(location.protocol))
       return failure('Select a visible web page first.');
     if (r.mode === 'prepare') return prepare(r);
-    if (r.mode === 'apply') return apply(r.id);
+    if (r.mode === 'apply') return apply(r.id, r.value);
     if (r.mode === 'list') {
       const rows = scan();
       snapshot = { rows, url: location.href, until: Date.now() + 90000 };
