@@ -470,6 +470,7 @@ function updatePrefs(input) {
     app.setLoginItemSettings({ name: APP_ID, openAtLogin: next.startup, args: ['--background'] });
   }
   if (settings.auto !== next.auto || settings.routingMode !== next.routingMode) models.thread = null;
+  if (!next.desktop && desktop) desktop.recentDevice = null;
   if (settings.browser && !next.browser) browser?.clearContext();
 
   if (current && (next.desktop !== settings.desktop || next.browser !== settings.browser)) cancel();
@@ -1353,7 +1354,33 @@ async function sampleEnvironment() {
   }
 }
 
-let learned;
+let learned,
+  batteryReading,
+  nextBatteryRead = 0;
+function refreshBattery() {
+  if (
+    !windows ||
+    !settings.desktop ||
+    !settings.proactive ||
+    locked ||
+    !settings.setup ||
+    workspace?.private ||
+    current ||
+    agent?.queue.busy ||
+    exiting ||
+    Date.now() < nextBatteryRead
+  )
+    return;
+  nextBatteryRead = Date.now() + 10 * 60000;
+  void desktop
+    .invoke({ op: 'setting', task: 'battery' })
+    .then((r) => {
+      batteryReading = { ...r, at: Date.now() };
+    })
+    .catch(() => {
+      batteryReading = null;
+    });
+}
 function checkIn(preview = false) {
   if (workspace?.private) return;
   if (!agent || exiting || locked || !settings.setup || (!preview && !settings.proactive)) return;
@@ -1376,6 +1403,11 @@ function checkIn(preview = false) {
     activeSince,
     busy,
     idleSeconds,
+    lowBattery:
+      settings.desktop &&
+      batteryReading?.low &&
+      Date.now() - batteryReading.at < 10 * 60000 &&
+      powerMonitor.isOnBatteryPower(),
     unfinished:
       settings.projectTools &&
       settings.useMemory &&
@@ -1451,6 +1483,10 @@ function takeOffer(id, index) {
     respondInPlace('The result changed. Open the version you want to export.');
     return true;
   }
+  if (item.action === 'battery') {
+    void submit('open battery saver settings');
+    return true;
+  }
   if (item.action === 'goals') {
     void submit('show my goals');
     return true;
@@ -1508,6 +1544,7 @@ function privacy(value) {
   studio?.close();
   patterns?.reset();
   const m = memory();
+  desktop.recentDevice = null;
   workspace.private = value;
   if (m) {
     m.private = value;
@@ -1536,6 +1573,7 @@ function startJobs() {
   let lastAnnouncement;
   setInterval(() => {
     try {
+      refreshBattery();
       checkIn();
     } catch {}
   }, 60000).unref();
@@ -1729,6 +1767,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       }
       const m = memory();
       const decision =
+        require('./windows-settings').parse(query)?.task !== 'forgetAudio' &&
         !agent?.queue.prompt &&
         !require('./revisions').correction(query) &&
         require('./remember').direct(m, query, settings);
@@ -2657,6 +2696,21 @@ function init() {
     }
   };
   desktop = new Desktop();
+  desktop.audioMemory = {
+    allowed: () => settings.desktop && settings.useMemory && !workspace?.private && !locked,
+    get(flow) {
+      return this.allowed() && settings.audioDefaults?.[flow];
+    },
+    set(flow, id) {
+      if (!this.allowed()) throw Error('Local memory is disabled.');
+      settings.audioDefaults = { ...settings.audioDefaults, [flow]: id };
+      save();
+    },
+    clear() {
+      delete settings.audioDefaults;
+      save();
+    },
+  };
   models = new Models({ settings, vault, save, dataDir, agents });
   if (!settings.setup)
     onboarding = new Setup(settings, models, (next) => {
@@ -2785,6 +2839,7 @@ function init() {
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
     locked = true;
+    desktop.recentDevice = null;
     if (workspace?.memory) {
       workspace.memory.semantic?.close();
       workspace.memory.semantic = null;

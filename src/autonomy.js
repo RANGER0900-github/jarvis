@@ -59,6 +59,7 @@ function objective(q) {
 function wants(q, p) {
   if (
     !p.autonomy ||
+    require('./windows-settings').parse(q) ||
     hasSecret(q) ||
     /^(?:ask |type |dictate |remember |remind me |take a note |write code |save a note )/i.test(q)
   )

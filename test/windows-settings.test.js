@@ -209,3 +209,110 @@ test(
     assert.match(r.text, /GB free/);
   },
 );
+test('audio preferences save only a digest and refuse changed or unavailable devices', async () => {
+  let active = { ...device, connected: true };
+  const ctx = setup(async (a) => (a.inspect ? { rows: [active] } : ok));
+  const saved = new Map();
+  ctx.desktop.audioMemory = {
+    allowed: () => true,
+    set: (k, v) => saved.set(k, v),
+    get: (k) => saved.get(k),
+    clear: () => saved.clear(),
+  };
+  const run = (q) => execute(plan(q), ctx);
+  await run('save current speaker as preferred');
+  assert.match(saved.get('output'), /^[a-f0-9]{64}$/);
+  await run('use my preferred speaker');
+  active = { ...active, id: 'new' };
+  await assert.rejects(run('use my preferred speaker'), /changed/);
+  await run('forget my preferred audio devices');
+  assert.equal(saved.size, 0);
+  await assert.rejects(run('use my preferred speaker'), /Save your current/);
+});
+test('Bluetooth follow-up requires an unexpired matching device and never switches to a replacement', async () => {
+  let present = [device];
+  const ctx = setup(async (a) => (a.inspect ? { rows: present } : ok));
+  const run = (q) => execute(plan(q), ctx);
+  await assert.rejects(run('disconnect it'), /Which Bluetooth/);
+  await run('connect to JBL');
+  await run('disconnect it');
+  present = [{ ...device, id: '2' }];
+  await assert.rejects(run('reconnect it'), /changed/);
+  ctx.desktop.recentDevice.expires = 0;
+  await assert.rejects(run('disconnect it'), /Which Bluetooth/);
+});
+test('battery check-ins follow the daily cap, busy state and language', () => {
+  const { suggest, remember } = require('../src/initiative');
+  const now = new Date(2026, 4, 14, 12, 30).getTime();
+  const p = { proactive: true, language: 'hinglish', breaks: false };
+  const args = { now, settings: p, activeSince: now - 600000, lowBattery: true, idleSeconds: 10 };
+  assert.equal(suggest({ ...args, busy: true }), undefined);
+  const offer = suggest(args);
+  assert.match(offer.text, /bees percent/);
+  remember(p, offer, undefined, now);
+  assert.equal(suggest({ ...args, now: now + 180 * 60000 }), undefined);
+  assert.equal(suggest({ ...args, settings: { ...p, proactive: false } }), undefined);
+});
+test('held-out settings phrases are routed locally with the correct capability', () => {
+  const cases = {
+    connect: [
+      'Jarvis, connect to my JBL Flip 6 via Bluetooth',
+      'J B L speaker connect kar do',
+      'bluetooth se Bose ko connect karo',
+      'Reconnect to AirPods',
+      'Please connect my headphones',
+    ],
+    disconnect: ['disconnect from JBL', 'Bose disconnect karo'],
+    scan: [
+      'run windows security scan',
+      'Can you perform a full system scan?',
+      'scan my PC for malware',
+      'Windows security scan shuru karo',
+      'run a quick Windows Defender antivirus scan',
+      'Scan the Downloads folder',
+    ],
+    setBrightness: [
+      'could you adjust my brightness to 75%',
+      'brightness 50 kar do',
+      'set brightness to forty five percent',
+    ],
+    battery: ['Kitni battery bachi hai?', 'how much battery is left', 'Check the battery level'],
+    network: ['internet chal raha hai', 'Check my Wi-Fi connection'],
+    security: ['Show Windows Security status', 'check antivirus'],
+    page: ['take me to Windows Update', 'Open the printerS setting', 'Night light settings kholo'],
+    toggle: ['turn Wi-Fi off', 'bluetooth on kar do', 'switch on night light'],
+    status: ['Scan complete hua?', 'is the scan finished?'],
+    output: ['use JBL as my speaker', 'switch audio output to headphones'],
+    input: ['switch microphone to Blue Yeti', 'set default mic to headset'],
+    displays: ['Identify displays', 'list connected monitors'],
+    updates: ['check for Windows updates', 'look for available Windows updates'],
+    plan: ['switch power plan to balanced'],
+  };
+  const errors = [];
+  for (const [task, queries] of Object.entries(cases))
+    for (const q of queries) if (plan(q).action?.task !== task) errors.push(q);
+  assert.deepEqual(errors, []);
+});
+test('500 simulated device workflows reject missing, cancelled, stale and uncertain operations', async () => {
+  for (let i = 0; i < 500; i++) {
+    const mode = i % 5;
+    const ctx = setup(
+      async (req) => {
+        if (req.inspect) return { rows: mode === 0 ? [] : rows };
+        if (req.task === 'guide') return { verified: false, text: 'Pair manually' };
+        if (req.task === 'connect' && mode === 3) return { uncertain: true, text: 'Unknown outcome' };
+        return ok;
+      },
+      async () => mode !== 1,
+    );
+    ctx.settings.language = 'hinglish';
+    const item = plan('JBL Flip 6 connect karo');
+    if (mode === 2) item.action.deviceKey = 'expired';
+    if (mode === 4) assert.match((await execute(item, ctx)).text, /connect ho gaya/);
+    else
+      await assert.rejects(
+        execute(item, ctx),
+        [/Pair manually/, /Cancelled/, /changed/, /Unknown outcome/][mode],
+      );
+  }
+});

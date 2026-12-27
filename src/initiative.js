@@ -10,6 +10,7 @@ function suggest({
   pattern,
   learned,
   unfinished,
+  lowBattery,
   busy,
   idleSeconds,
   preview = false,
@@ -56,6 +57,14 @@ function suggest({
   const start = p.quietStart ?? 23,
     end = p.quietEnd ?? 8;
   if (!preview && (start > end ? h >= start || h < end : h >= start && h < end)) return;
+  if (!preview && lowBattery && (!today || !state.battery))
+    return offer(
+      'battery',
+      'Battery is at 20 percent or less. Open battery saver settings?',
+      'Battery bees percent ya usse kam hai. Battery saver settings kholun?',
+      hi ? 'Kholo' : 'Open settings',
+      'battery',
+    );
   if (!preview && learned?.project === p.project && learned && learned.expires > now) {
     const lines = learned.lines.join(' → ');
     return {
@@ -135,6 +144,7 @@ function remember(p, offer, index, now = Date.now()) {
   p.checkIns = {
     day: offer.day,
     count: (same ? last.count || 0 : 0) + (index === undefined ? 1 : 0),
+    battery: offer.kind === 'battery' || (same && last.battery),
     goals: offer.kind === 'goals' || (same && last.goals),
     night: offer.kind === 'night' || (same && last.night),
     lastArtifact: offer.artifactId || last.lastArtifact,

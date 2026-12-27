@@ -214,6 +214,16 @@ class Desktop {
 
   async run(action, signal) {
     signal?.throwIfAborted();
+    if (action.op === 'launch') {
+      const page = {
+        bluetooth: 'bluetooth',
+        sound: 'sound',
+        display: 'display',
+        mic: 'privacy-microphone',
+        wifi: 'network-wifi',
+      }[action.app];
+      if (page) return require('./windows-settings').run(this, { op: 'setting', task: 'page', page }, signal);
+    }
     if (action.op === 'setting') return require('./windows-settings').run(this, action, signal);
     if (needsTarget.has(action.op) && (!action.target || !(Date.now() < action.expires))) {
       throw new Error('Select the target again and approve the request.');
@@ -295,4 +305,4 @@ class Desktop {
   }
 }
 
-module.exports = { parseDesktop, Desktop };
+module.exports = { parseDesktop, Desktop, percentage };

@@ -13,7 +13,7 @@ const pages = [
   'batterysaver:battery saver|energy saver',
   'batterysaver-usagedetails:battery usage',
   'bluetooth',
-  'camera:cameras',
+  '*camera:cameras',
   'clipboard',
   'connecteddevices:connected devices|devices',
   'dateandtime:date and time|date|time',
@@ -25,7 +25,7 @@ const pages = [
   'deviceencryption:device encryption',
   'devices-touch:touch',
   'devices-touchpad:touchpad',
-  'disksandvolumes:disks and volumes',
+  '*disksandvolumes:disks and volumes',
   'display:display|brightness|resolution',
   'display-advanced:advanced display|refresh rate',
   'display-advancedgraphics:graphics',
@@ -131,6 +131,18 @@ const pages = [
   }),
 ].map((row) => {
   const [id, labels = id] = row.replace(/^\*/, '').split(':');
-  return { id, names: labels.split('|'), minBuild: row.startsWith('*') ? 22000 : 10240 };
+  return {
+    id,
+    names: labels.split('|'),
+    minBuild: row.startsWith('*')
+      ? 22000
+      : {
+          'apps-volume': 17134,
+          startupapps: 17134,
+          nightlight: 15063,
+          'windowsupdate-optionalupdates': 19041,
+          'display-advancedgraphics': 17134,
+        }[id] || 10240,
+  };
 });
 module.exports = pages;

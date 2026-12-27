@@ -196,8 +196,9 @@ function Use-Bluetooth($row){
   $page=if([Environment]::OSVersion.Version.Build -ge 22000){'connecteddevices'}else{'bluetooth'}
   $root=Settings-Root $page
   $items=@(Elements $root | Where-Object {($_.Current.Name -eq $row.name -or $_.Current.Name.StartsWith($row.name+',') -or $_.Current.Name.StartsWith($row.name+' ')) -and $_.Current.ControlType.ProgrammaticName -in 'ControlType.ListItem','ControlType.Group','ControlType.Button'})
-  if($items.Count -ne 1){Fail $script:failure}
-  $item=$items[0]
+  $exact=@($items | Where-Object {$_.Current.Name -eq $row.name -or $_.Current.Name.StartsWith($row.name+',')})
+  if($exact.Count -ne 1){Fail $script:failure}
+  $item=$exact[0]
   $action=@(Elements $item |Where-Object {$_.Current.Name -eq $verb})
   if(!$action.Count){
    $more=@(Elements $item |Where-Object {$_.Current.Name -match '^(More options|More actions)( for .+)?$'})
@@ -212,6 +213,7 @@ function Use-Bluetooth($row){
     $action=@(Elements $item | Where-Object {$_.Current.Name -eq $verb})
    }
   }
+  if([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $q.expires){Fail 'Bluetooth approval expired.'}
   if($action.Count -ne 1 -or $action[0].Current.IsOffscreen){Fail $script:failure}
   (Pattern $action[0] ([Windows.Automation.InvokePattern]::Pattern)).Invoke()
   for($i=0;$i -lt 10;$i++){
@@ -300,7 +302,17 @@ function Main{
    $level=[math]::Round(100*$b.BatteryLifePercent)
    $text="Battery $level percent. "+$b.BatteryChargeStatus+'. Power: '+$b.PowerLineStatus
    if($level -le 20 -and $b.PowerLineStatus -eq 'Offline'){$text+='. Consider battery saver or connect a charger.'}
-   return (Ok $text)
+   $r=Ok $text
+   $r.low=($level -le 20 -and $b.PowerLineStatus -eq 'Offline')
+   return $r
+  }
+  'displays'{
+   Add-Type -AssemblyName System.Windows.Forms
+   $screens=@([Windows.Forms.Screen]::AllScreens|ForEach-Object {
+    $_.DeviceName+' '+$_.Bounds.Width+' x '+$_.Bounds.Height+' primary: '+$_.Primary
+   })
+   if(!$screens.Count){Fail 'No displays found.'}
+   return (Ok ($screens -join '; '))
   }
   'system'{
    $os=Get-CimInstance Win32_OperatingSystem
@@ -330,6 +342,11 @@ function Main{
    $r=Ok ([string]$result.Updates.Count+' updates available. Open Windows Update to review installation.')
    $r.detail=@($result.Updates|Select-Object -First 20 -ExpandProperty Title) -join [Environment]::NewLine
    return $r
+  }
+  'savedWifi'{
+   $names=@(Read-Wifi $false | ForEach-Object {$_.name})
+   if(!$names.Count){Fail 'No saved profiles reported. Check Known networks.'}
+   return (Ok ('Saved Wi-Fi profiles: '+($names -join ', ')))
   }
   'wifi'{
    $lines=& "$env:SystemRoot\System32\netsh.exe" wlan show networks
@@ -365,6 +382,7 @@ function Main{
   $rows=@(Read-Plans)
  }else{Fail 'Unsupported Windows task.'}
  if($q.inspect){return @{rows=$rows}}
+ if($q.target -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $q.expires){Fail 'Approval expired. Select the device again.'}
  if($task -in 'devices','outputs','inputs','power'){
   $list=@($rows|ForEach-Object {
    $label=$_.name

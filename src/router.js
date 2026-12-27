@@ -262,6 +262,7 @@ async function execute(item, ctx) {
       throw Error('Enable file access to scan a file or folder.');
     await ctx.uncover();
     check();
+    if (action.op === 'setting') action = { ...action, language: settings.language };
     action = await ctx.desktop.prepare(action, signal);
   }
   if (
