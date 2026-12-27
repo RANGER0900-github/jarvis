@@ -82,6 +82,11 @@ async function verify() {
       'node_modules/linkedom/cjs/index.js',
       'src/desktop.ps1',
       'src/windows-apps.js',
+      'src/web-tools.js',
+      'src/tab-bridge.js',
+      ...['manifest.json', 'lens.js', 'worker.js', 'popup.js', 'popup.html', 'receiver.js'].map(
+        (name) => 'src/companion/' + name,
+      ),
       'src/windows-apps.ps1',
       'assets/voice.tar.gz',
       'assets/hindi.tar.gz',

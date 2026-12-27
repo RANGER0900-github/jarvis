@@ -79,7 +79,7 @@ function parse(text) {
     return local('folderItems', 'List current Explorer folder');
   if (
     (m = q.match(/^(?:switch to|focus window|bring up) (.+)$/i)) &&
-    !/^(?:(?:the|browser) )?tab\b/i.test(m[1]) &&
+    !/^(?:(?:the|browser) )?tab\b| tab$/i.test(m[1]) &&
     /^[^\p{C}]{1,120}$/u.test(m[1])
   )
     return local('switchApp', 'Switch to ' + m[1], { value: m[1], confirm: 'Switch to ' + m[1] + '?' });

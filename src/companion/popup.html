@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>Jarvis • Tab sharing</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      width: 322px;
+      margin: 0;
+      padding: 22px;
+      color: #f7f8ff;
+      background: radial-gradient(circle at 100% 0, #233159, #111424 55%);
+      font: 14px/1.45 system-ui;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 600;
+    }
+    i {
+      width: 24px;
+      height: 24px;
+      border: 2px solid #88e4fa;
+      box-shadow:
+        0 0 13px #477ee9,
+        inset 4px 2px 6px #8d71fa;
+      border-radius: 50%;
+    }
+    h1 {
+      font-size: 21px;
+      margin: 20px 0 6px;
+    }
+    p {
+      color: #c1c9e0;
+      margin: 4px 0 14px;
+    }
+    input,
+    button {
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid #495478;
+      font: inherit;
+    }
+    input {
+      color: white;
+      background: #111626;
+    }
+    button {
+      font-weight: 600;
+      border: none;
+      background: #97e2ff;
+      color: #10152e;
+      margin: 10px 0;
+      cursor: pointer;
+    }
+    small {
+      color: #abb6cf;
+    }
+  </style>
+  <header><i></i> JARVIS</header>
+  <h1 id="title">Share this tab</h1>
+  <p id="info">
+    Say “Pair browser” in Jarvis. Paste the temporary code here to let Jarvis read and control this page.
+  </p>
+  <form>
+    <input
+      type="password"
+      placeholder="Pairing code"
+      aria-label="Pairing code"
+      required
+      autocomplete="off"
+    /><button disabled>Share for 15 minutes</button>
+  </form>
+  <small>Sharing ends when you switch tabs, reload, navigate to a new document or stop sharing.</small>
+  <script src="popup.js"></script>
+</html>

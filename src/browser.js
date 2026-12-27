@@ -121,6 +121,8 @@ const ordinal = (word) =>
 
 function parseBrowser(input) {
   if (typeof input !== 'string' || !input.trim() || input.length > 2000) return null;
+  const web = require('./web-tools').parse(input);
+  if (web) return web;
   const text = input
     .trim()
     .replace(/^(?:hey\s+)?jarvis[, ]+/i, '')
@@ -748,13 +750,27 @@ async function controlTabs(tabs, current, a) {
   }
   const from = tabs.indexOf(current);
   if (a.op === 'list') {
-    const labels = await Promise.all(tabs.slice(0, 10).map(titleOf));
-    return { verified: true, text: labels.map((t, i) => i + 1 + '. ' + clip(t, 50)).join('. ') };
+    const labels = await Promise.all(tabs.slice(0, 100).map(titleOf));
+    const lines = labels.map((t, i) => i + 1 + '. ' + clip(t, 90));
+    return {
+      verified: true,
+      private: true,
+      text: lines.slice(0, 10).join('. '),
+      detail: lines.map((s, i) => s + (tabs[i] === current ? ' · active' : '')).join('\n'),
+    };
   }
   let index;
   if (a.op === 'name') {
     const names = await Promise.all(tabs.map(titleOf));
-    index = names.findIndex((name, i) => (name + ' ' + tabs[i].url()).toLowerCase().includes(a.name));
+    const matches = names.flatMap((name, i) =>
+      (name + ' ' + tabs[i].url()).toLowerCase().includes(a.name) ? [i] : [],
+    );
+    if (matches.length > 1)
+      return {
+        text: 'Several tabs match. Choose a tab number.',
+        detail: matches.map((i) => i + 1 + '. ' + names[i]).join('\n'),
+      };
+    index = matches[0];
   } else if (a.op === 'last') index = tabs.length - 1;
   else if (a.op === 'index') index = a.index - 1;
   else index = (from + (a.op === 'next' ? 1 : -1) + tabs.length) % tabs.length;
@@ -772,6 +788,9 @@ class Browser {
     this.profileDir = path.resolve(profileDir);
     this.executablePath = executablePath;
     this.headless = headless;
+    this.web = new (require('./web-tools').WebTools)(this);
+    this.profiles = new Map();
+    this.copies = new WeakMap();
     this.context = null;
     this.starting = null;
     this.playing = null;
@@ -794,9 +813,25 @@ class Browser {
     return this.starting;
   }
 
-  async launch() {
+  async channel(channel, signal) {
+    if (this.starting) await this.starting;
+    signal?.throwIfAborted();
+    const id = this.executablePath ? 'custom' : channel;
+    const context = this.profiles.get(id) || (await this.launch(id));
+    signal?.throwIfAborted();
+    const page = (await this.currentTab(context.pages())) || (await context.newPage());
+    await page.bringToFront();
+    this.context = context;
+    this.clearContext();
+    return {
+      verified: !page.isClosed(),
+      text: 'Jarvis ' + (channel === 'chrome' ? 'Chrome' : 'Edge') + ' is active.',
+      evidence: 'managed profile',
+    };
+  }
+  async launch(preferred) {
     const { chromium } = require('playwright-core');
-    for (const channel of this.executablePath ? ['custom'] : ['msedge', 'chrome']) {
+    for (const channel of preferred ? [preferred] : this.executablePath ? ['custom'] : ['msedge', 'chrome']) {
       const directory = path.join(this.profileDir, channel);
       let context;
       try {
@@ -826,19 +861,27 @@ class Browser {
         context.setDefaultTimeout(3500);
         context.setDefaultNavigationTimeout(15000);
         if (!context.pages().length) await context.waitForEvent('page');
+        this.profiles.set(channel, context);
         context.on('close', () => {
+          this.profiles.delete(channel);
           if (this.context === context) this.context = this.playing = null;
         });
         this.context = context;
         return context;
       } catch (error) {
         await context?.close().catch(() => {});
-        if (this.executablePath || channel === 'chrome') throw error;
+        if (preferred || this.executablePath || channel === 'chrome') throw error;
       }
     }
   }
 
   clearContext() {
+    this.web.reset();
+    this.listing = null;
+    this.closedPage = null;
+    this.copies = new WeakMap();
+    this.closures = new WeakMap();
+    this.follows = new WeakMap();
     this.results = null;
     this.lastYouTube = '';
     this.playing = null;
@@ -905,7 +948,10 @@ class Browser {
   async dispose() {
     this.clearContext();
     if (this.starting) await this.starting.catch(() => {});
-    await this.context?.close().catch(() => {});
+    await Promise.allSettled(
+      [...new Set([...this.profiles.values(), this.context].filter(Boolean))].map((c) => c.close()),
+    );
+    this.profiles.clear();
     this.context = this.playing = null;
   }
 
@@ -934,7 +980,18 @@ class Browser {
     return tabs[states.indexOf(2)] || tabs[states.lastIndexOf(1)] || tabs.at(-1);
   }
 
-  async prepare(a) {
+  async prepare(a, signal) {
+    if (a.kind === 'web') {
+      if (['duplicate', 'restore'].includes(a.op)) {
+        const chosen = a.op === 'duplicate' ? await this.web.current() : null;
+        const url = chosen?.url() || this.closedPage;
+        if (!url || !webAddress(url)) throw Error('No restorable web page in this browser.');
+        const next = { ...a, preview: url };
+        this.copies.set(next, { url, chosen, until: Date.now() + 60000 });
+        return next;
+      }
+      return this.web.prepare(a, signal);
+    }
     if (!['close', 'follow'].includes(a.op)) return a;
     const tabs = this.context?.pages() || [];
     const chosen = await this.currentTab(tabs);
@@ -963,12 +1020,31 @@ class Browser {
       ...a,
       confirm: 'Close Jarvis tab ' + (tabs.indexOf(chosen) + 1) + label + '? Unsaved changes may be lost.',
     };
-    this.closures.set(prepared, { chosen, url });
+    this.closures.set(prepared, { chosen, url, until: Date.now() + 60000 });
     return prepared;
   }
 
   async run(a, signal, stage) {
     signal?.throwIfAborted();
+    if (a.kind === 'web') {
+      if (a.op === 'channel') return this.channel(a.channel, signal);
+      if (['duplicate', 'restore'].includes(a.op)) {
+        const target = this.copies.get(a);
+        this.copies.delete(a);
+        if (
+          !target ||
+          Date.now() > target.until ||
+          (target.chosen
+            ? target.chosen !== (await this.web.current()) || target.chosen.url() !== target.url
+            : this.closedPage !== target.url)
+        )
+          throw Error('Tab changed. Ask again.');
+        const out = await this.run({ kind: 'open', url: target.url }, signal, stage);
+        if (out.verified && a.op === 'restore') this.closedPage = null;
+        return out;
+      }
+      return this.web.run(a, signal, stage);
+    }
     if (a.op === 'follow') {
       const target = this.follows.get(a);
       this.follows.delete(a);
@@ -1102,11 +1178,25 @@ class Browser {
         if (a.op === 'close') {
           const target = this.closures.get(a);
           this.closures.delete(a);
-          if (!target || target.chosen !== current || target.url !== current.url()) {
+          if (
+            !target ||
+            Date.now() > target.until ||
+            target.chosen !== current ||
+            target.url !== current.url()
+          ) {
             return { text: 'The selected tab changed. Ask again to close it.' };
           }
         }
-        return await controlTabs(tabs, current, a);
+        const previous = current.url();
+        const result = await controlTabs(tabs, current, a);
+        if (
+          a.op === 'close' &&
+          result.verified &&
+          webAddress(previous) &&
+          !require('./tasks').hasSecret(previous)
+        )
+          this.closedPage = previous;
+        return result;
       }
       if (a.kind === 'youtube') {
         const chosen =

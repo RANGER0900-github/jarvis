@@ -33,7 +33,7 @@ const options = {
   browser: [
     'Globe',
     'Browser control',
-    'Use a separate Edge or Chrome profile for searches, YouTube and tabs.',
+    'Control pages and forms in Jarvis Chrome or Edge. Say “Pair browser” to share a personal tab for 15 minutes.',
   ],
   desktop: [
     'Monitor',
@@ -169,6 +169,19 @@ const examples = [
     'PanelTop',
     'Jarvis browser',
     [
+      'Open Chrome',
+      'Open Edge',
+      'Inspect page',
+      'Fill field City with Delhi',
+      'Choose Canada from Country',
+      'Click button Search',
+      'Read page outline',
+      'Read selected text',
+      'Duplicate this tab',
+      'Reopen closed tab',
+      'Pair browser',
+      'On shared tab, inspect page',
+      'Stop sharing tab',
       'New tab',
       'List tabs',
       'Switch to tab two',

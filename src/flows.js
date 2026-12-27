@@ -239,6 +239,7 @@ function contextual(item, q, ctx) {
     )
   )
     return item;
+  if (item.scope === 'browser' && item.action.kind === 'web') return item;
   const extra = identify(q, lib);
   if (extra) return extra;
   if (

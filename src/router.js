@@ -71,6 +71,8 @@ function plan(input, provider = 'offline', language = 'english') {
     .replace(/^(?:hey\s+)?jarvis[,\s]+/i, '')
     .trim();
   if (hasSecret(input)) return hint('This looks like a credential. Use the masked field in Connections.');
+  const web = require('./web-tools').parse(input);
+  if (web) return { scope: 'browser', action: web, title: web.title, confirm: web.confirm };
   const localApp = require('./windows-apps').parse(input);
   if (localApp && ['inspectApp', 'control', 'folderItems'].includes(localApp.op))
     return { scope: 'desktop', action: localApp, title: localApp.title, confirm: localApp.confirm };
@@ -257,8 +259,12 @@ async function execute(item, ctx) {
     check();
     action = await ctx.desktop.prepare(action, signal);
   }
-  if (item.scope === 'browser' && ['close', 'follow'].includes(action.op) && ctx.browser.prepare)
-    action = await ctx.browser.prepare(action);
+  if (
+    item.scope === 'browser' &&
+    (['close', 'follow'].includes(action.op) || action.kind === 'web') &&
+    ctx.browser.prepare
+  )
+    action = await ctx.browser.prepare(action, signal);
   check();
   if (action?.confirm || item.confirm) await approve(action?.confirm || item.confirm, action?.preview);
   check();
@@ -304,6 +310,7 @@ async function execute(item, ctx) {
       break;
   }
   check();
+  if (item.scope === 'browser' && !settings.browser) throw Error('Browser control was disabled.');
   if (item.scope === 'desktop' && !settings.desktop) throw Error('Windows control was disabled.');
   if (item.scope === 'desktop' && action.op === 'folderItems' && settings.files === false)
     throw Error('File access was disabled.');

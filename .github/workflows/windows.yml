@@ -14,6 +14,23 @@ permissions:
   contents: read
 
 jobs:
+  browser:
+    name: Chromium managed browser and personal tab companion
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/playwright-core/cli.js install chromium --no-shell
+      - run: node --test test/web-tools.test.js
+        env:
+          JARVIS_EXTENSION_TEST: "1"
   windows11:
     name: Windows 11 ARM64 workflow logic
     runs-on: windows-11-arm
@@ -142,7 +159,7 @@ jobs:
 
   stage-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.stage_release
-    needs: [windows, windows11]
+    needs: [windows, windows11, browser]
     runs-on: ubuntu-latest
     permissions:
       contents: write

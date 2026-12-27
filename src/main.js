@@ -1822,10 +1822,16 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         send(main, 'exploreMcp');
         return;
       }
+      const webCommand = require('./web-tools').parse(query);
+      if (webCommand?.op === 'disconnect') {
+        browser.web.reset();
+        respondInPlace('Browser sharing stopped.');
+        return;
+      }
       const multiple =
         require('./autonomy').wants(query, settings) ||
         require('./planner').isMulti(query) ||
-        !!mcp?.match(query);
+        (!webCommand && !!mcp?.match(query));
       const familiar =
         multiple && require('./tasks').sequence(query, settings.language)?.scope === 'sequence';
       if (!editing && (current || agent.queue.busy || (multiple && !familiar))) {
@@ -2043,7 +2049,10 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       title,
       query,
       text: result.text,
-      noHistory: !!intent || (item.scope === 'workspace' && item.action?.op === 'remember'),
+      noHistory:
+        !!intent ||
+        (item.scope === 'browser' && item.action?.kind === 'web' && !!result.private) ||
+        (item.scope === 'workspace' && item.action?.op === 'remember'),
       projects: result.projects,
       detail: result.detail,
       allowCloud,
@@ -2610,6 +2619,36 @@ function init() {
   serveResources();
   Menu.setApplicationMenu(null);
   browser = new Browser({ profileDir: path.join(dataDir, 'Browser') });
+  browser.pair = async (signal) => {
+    const allowed = () => settings.browser && !locked && !exiting && !workspace?.private;
+    if (!allowed()) throw Error('Enable browser access outside private mode to pair.');
+    const folder = path.join(dataDir, 'Jarvis Tab Companion');
+    fs.mkdirSync(folder, { recursive: true });
+    if (fs.lstatSync(folder).isSymbolicLink()) throw Error('Use a regular extension directory.');
+    for (const name of ['manifest.json', 'popup.html', 'popup.js', 'worker.js', 'receiver.js', 'lens.js']) {
+      const file = path.join(folder, name);
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      fs.writeFileSync(file, fs.readFileSync(path.join(root, 'src', 'companion', name)), { flag: 'wx' });
+    }
+    let code;
+    const clear = () => {
+      if (code && clipboard.readText() === code) clipboard.clear();
+      code = undefined;
+    };
+    const bridge = await require('./tab-bridge').listen({ allowed, clear });
+    try {
+      signal?.throwIfAborted();
+      if (!allowed()) throw Error('Pairing unavailable.');
+      code = bridge.code;
+      clipboard.writeText(code);
+      await shell.openPath(folder);
+      signal?.throwIfAborted();
+      return bridge;
+    } catch (err) {
+      bridge.close();
+      throw err;
+    }
+  };
   desktop = new Desktop();
   models = new Models({ settings, vault, save, dataDir, agents });
   if (!settings.setup)

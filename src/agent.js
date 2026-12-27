@@ -516,6 +516,8 @@ class Agent {
     }
     if (s.tool === 'clarify') throw wait(d.reason);
     if (s.tool === 'launch') {
+      if (j.steps.length === 1 && this.browser?.channel && ['chrome', 'edge'].includes(d.channel))
+        return this.browser.channel(d.channel === 'edge' ? 'msedge' : 'chrome', signal);
       const opened = await this.windows.launch(owner, d.channel, signal);
       if (opened?.page?.isClosed()) throw wait('The new browser tab closed.');
       return { verified: !!opened?.page || undefined, text: s.title + ' · ready.' };
@@ -775,6 +777,10 @@ class Agent {
               'windows',
               'inspectApp',
               'folderItems',
+              'outline',
+              'selection',
+              'wait',
+              'status',
             ].includes(args[0]?.op)
           )
             commit();
