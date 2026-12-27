@@ -71,6 +71,9 @@ function plan(input, provider = 'offline', language = 'english') {
     .replace(/^(?:hey\s+)?jarvis[,\s]+/i, '')
     .trim();
   if (hasSecret(input)) return hint('This looks like a credential. Use the masked field in Connections.');
+  const win = require('./windows-settings').parse(input);
+  if (win && win.task !== 'page')
+    return { scope: 'desktop', action: win, title: win.title, confirm: win.confirm };
   const web = require('./web-tools').parse(input);
   if (web) return { scope: 'browser', action: web, title: web.title, confirm: web.confirm };
   const localApp = require('./windows-apps').parse(input);
@@ -255,6 +258,8 @@ async function execute(item, ctx) {
   if (item.scope === 'desktop') {
     if (action.op === 'folderItems' && settings.files === false)
       throw Error('Enable file access to list Explorer contents.');
+    if (action.op === 'setting' && action.file && settings.files !== true)
+      throw Error('Enable file access to scan a file or folder.');
     await ctx.uncover();
     check();
     action = await ctx.desktop.prepare(action, signal);
@@ -314,6 +319,8 @@ async function execute(item, ctx) {
   if (item.scope === 'desktop' && !settings.desktop) throw Error('Windows control was disabled.');
   if (item.scope === 'desktop' && action.op === 'folderItems' && settings.files === false)
     throw Error('File access was disabled.');
+  if (item.scope === 'desktop' && action.op === 'setting' && action.file && settings.files !== true)
+    throw Error('Enable file access to scan a file or folder.');
   const result = await ctx[item.scope].run(action, signal, item.scope === 'browser' ? ctx.stage : undefined);
   if (!item.question) return result;
   check();

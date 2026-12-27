@@ -799,6 +799,7 @@ class Agent {
         ctx[item.scope] = target;
       } else commit();
     }
+    if (item.action?.op === 'setting' && s.deviceKey) item.action.deviceKey = s.deviceKey;
     const result = await execute(item, ctx);
 
     if (item.scope === 'browser' && !item.question && result.verified !== true)

@@ -25,7 +25,7 @@ const close =
 const opener =
   /^(?:open|start|launch) (?:google )?(chrome|edge|browser)$|^(chrome|edge|browser) (?:kholo|open karo)$/i;
 const sep =
-  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:list|mcp|query|open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|inspect|fill|choose|press|wait for|switch to|focus|select|expand|collapse|uncheck|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
+  /(?:[,;]\s*|\s+)(?:(and (?:finally|in parallel|at the same time|then|at the end|meanwhile|also|while you.re at it)|and|then|after that|afterwards|finally|meanwhile|in parallel|at the same time|while you.re at it|at the end|aur phir|phir|aur saath mein|aur akhir mein|aur|saath mein|akhir mein)\s+)?(?=(?:(?:please |then |at the end |finally )?(?:connect|disconnect|reconnect|scan|brightness|security scan|list|mcp|query|open|launch|research|compare|find|look up|search|check|play|take a note|show|run|save|set|start|calculate|build|make|write|create|generate|export|download|send|share|forward|dm|message|close|pause|mute|turn|stop|read|inspect|fill|choose|press|wait for|switch to|focus|select|expand|collapse|uncheck|summarize|click|scroll|type|if|only if|unless|ask|explain|what is|how much|tell me|convert|remind me)\b|sab (?:kuch )?band|(?:[\w'-]+ ){1,7}(?:ko discord|ka best price|bajao|kholo|banao|bhejo)\b))/gi;
 function normalizeModel(text) {
   // Join dictated initials with a spoken model number only in a product query.
   const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -107,6 +107,8 @@ function isMulti(raw) {
   const q = clean(raw);
   const web = require('./web-tools').parse(q);
   if (web?.op === 'channel' || web?.shared) return false;
+  const win = require('./windows-settings');
+  if (win.targets.has(win.parse(q)?.task)) return true;
   if (require('./questions').identify(q)) return true;
   if (literal.test(q)) return namedChat.test(q) && parts(q).length > 1;
   return (
@@ -185,7 +187,11 @@ function build(raw, settings = {}, mcp) {
         t = 'List folder contents';
     }
     const external =
-      require('./windows-apps').parse(t) || require('./web-tools').parse(t) ? null : mcp?.match(t);
+      require('./windows-settings').parse(t) ||
+      require('./windows-apps').parse(t) ||
+      require('./web-tools').parse(t)
+        ? null
+        : mcp?.match(t);
     if (external) {
       source = add(
         'mcp',

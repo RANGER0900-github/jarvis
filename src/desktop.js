@@ -100,6 +100,8 @@ function parseDesktop(text) {
     const app = appsByName.get(m[1]);
     if (app) return action('launch', 'Open ' + app.label, { app: app.id });
   }
+  const setting = require('./windows-settings').parse(request);
+  if (setting) return setting;
   if (
     /^(?:read(?: out| aloud)? (?:the |my |this )?screen(?: aloud| to me)?|what(?:'s| is) on (?:the |my |this )?screen|read what(?:'s| is) on (?:the |my )?screen)$/.test(
       phrase,
@@ -186,6 +188,7 @@ class Desktop {
 
   async prepare(action, signal) {
     signal?.throwIfAborted();
+    if (action.op === 'setting') return require('./windows-settings').prepare(this, action, signal);
     if (!needsTarget.has(action.op)) return action;
     if (!action.confirm) throw new Error('This action needs your approval.');
     const target = await this.invoke({ ...action, inspect: true }, signal);
@@ -211,6 +214,7 @@ class Desktop {
 
   async run(action, signal) {
     signal?.throwIfAborted();
+    if (action.op === 'setting') return require('./windows-settings').run(this, action, signal);
     if (needsTarget.has(action.op) && (!action.target || !(Date.now() < action.expires))) {
       throw new Error('Select the target again and approve the request.');
     }
@@ -238,7 +242,11 @@ class Desktop {
       (request.op === 'launch' &&
         ['downloads', 'documents', 'desktop', 'music', 'videos', 'pictures'].includes(request.app));
     const script = fs.readFileSync(
-      useApps ? path.join(__dirname, 'windows-apps.ps1') : this.scriptPath,
+      request.op === 'setting'
+        ? path.join(__dirname, 'windows-settings.ps1')
+        : useApps
+          ? path.join(__dirname, 'windows-apps.ps1')
+          : this.scriptPath,
       'utf8',
     );
     const system = path.join(process.env.SystemRoot, 'System32');
@@ -250,7 +258,7 @@ class Desktop {
         {
           cwd: system,
           windowsHide: true,
-          timeout: 22_000,
+          timeout: request.op === 'setting' ? 45000 : 22_000,
           encoding: 'utf8',
           maxBuffer: 256 * 1024,
           signal,
@@ -282,6 +290,7 @@ class Desktop {
   }
 
   async dispose() {
+    clearInterval(this.monitor?.timer);
     for (const child of this.inFlight) child.kill();
   }
 }

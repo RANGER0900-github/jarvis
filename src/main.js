@@ -1831,7 +1831,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       const multiple =
         require('./autonomy').wants(query, settings) ||
         require('./planner').isMulti(query) ||
-        (!webCommand && !!mcp?.match(query));
+        (!webCommand && !require('./windows-settings').parse(query) && !!mcp?.match(query));
       const familiar =
         multiple && require('./tasks').sequence(query, settings.language)?.scope === 'sequence';
       if (!editing && (current || agent.queue.busy || (multiple && !familiar))) {
@@ -2761,6 +2761,14 @@ function init() {
     if (!settings.setup || !process.argv.includes('--background')) openPanel();
     dashboardReady = true;
     utility = new Utilities({ dataDir, onAlert: alertUser });
+    if (windows)
+      desktop.monitor = new (require('./windows-settings').ScanMonitor)(
+        dataDir,
+        (scanId) => desktop.invoke({ op: 'setting', task: 'status', scanId }),
+        () => settings.setup && settings.desktop && !locked && !exiting,
+        alertUser,
+        () => !workspace?.private,
+      );
     if (workspace) startJobs();
     sync();
   });
