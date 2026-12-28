@@ -147,7 +147,7 @@ class Manager {
           error,
           ms,
           changed,
-          featured: c.url ? catalog.featured.find(x => x.url === c.url)?.name : undefined,
+          featured: c.url ? catalog.featured.find((x) => x.url === c.url)?.name : undefined,
           connected: this.sessions.has(id),
           type: c.type,
           address: c.url ? new URL(c.url).origin : path.basename(c.command),
@@ -576,8 +576,9 @@ class Manager {
         const receipt = response.structuredContent.receiptId || response.structuredContent.receipt_id;
         if (typeof receipt === 'string' && /^[a-zA-Z0-9_.-]{1,120}$/.test(receipt) && !hasSecret(receipt)) {
           output.evidence = 'Server receipt · ' + receipt;
-          output.status='accepted';
-          output.text='Server acknowledged the request. Final state not independently checked. '+output.text;
+          output.status = 'accepted';
+          output.text =
+            'Server acknowledged the request. Final state not independently checked. ' + output.text;
           output.verified = true;
         }
       }

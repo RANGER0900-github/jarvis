@@ -322,7 +322,7 @@ async function execute(item, ctx) {
     throw Error('File access was disabled.');
   if (item.scope === 'desktop' && action.op === 'setting' && action.file && settings.files !== true)
     throw Error('Enable file access to scan a file or folder.');
-  const result = await require('./recovery').perform(item,action,ctx);
+  const result = await require('./recovery').perform(item, action, ctx);
   if (!item.question) return result;
   check();
   const content = item.scope === 'browser' ? result.extract : result.detail;

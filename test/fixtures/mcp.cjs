@@ -32,7 +32,7 @@ function reply(method, p) {
     return { prompts: [{ name: 'brief', arguments: [{ name: 'title', required: true }] }] };
   if (method === 'tools/call')
     return {
-      ...(p.name==='create_issue'?{structuredContent:{receiptId:'fixture-42'}}:{}),
+      ...(p.name === 'create_issue' ? { structuredContent: { receiptId: 'fixture-42' } } : {}),
       content: [
         {
           type: 'text',

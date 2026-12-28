@@ -1763,8 +1763,7 @@ function rememberSetting(plan) {
 async function restoreActions() {
   const q = agent?.queue,
     ledger = q?.store?.ledger;
-  const blocked = () =>
-    !q || locked || exiting || workspace?.private || !settings.setup || q.suspended || !settings.recovery;
+  const blocked = () => !q || q.blocked() || workspace?.private || q.suspended || !settings.recovery;
   if (blocked()) return;
   try {
     for (const e of ledger?.pending() || []) {
@@ -2189,7 +2188,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
     if (signal.aborted) return;
     if (
       result.verified === false ||
-      (item.scope === 'browser' && !item.question && result.verified !== true)
+      (['browser', 'desktop'].includes(item.scope) && !item.question && result.verified !== true)
     ) {
       result.failed = true;
       result.text =
@@ -2224,7 +2223,8 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
           if (proposal) learned = proposal;
         } catch {}
       }
-      logTask(task, result.failed ? 'failed' : 'completed');
+      const state = require('./recovery').record(result);
+      logTask(task, result.failed ? 'failed' : state || 'unverified');
     }
     signal.throwIfAborted();
     current = null;

@@ -414,7 +414,8 @@ async function run(desktop, a, signal) {
       defaultapps: 'Default apps determine which program opens a file type or link.',
     };
     return {
-      verified: true,evidence:'local settings reference',
+      verified: true,
+      evidence: 'local settings reference',
       text:
         (help[page.id] ||
           (page.id.startsWith('privacy-')
@@ -427,7 +428,12 @@ async function run(desktop, a, signal) {
   }
   if (a.task === 'forgetAudio') {
     desktop.audioMemory.clear();
-    return { verified: true, evidence:'local audio preference saved',private: true, text: 'Preferred audio devices cleared.' };
+    return {
+      verified: true,
+      evidence: 'local audio preference saved',
+      private: true,
+      text: 'Preferred audio devices cleared.',
+    };
   }
   if (a.task === 'saveAudio') {
     if (!a.target || !(a.expires > Date.now())) throw Error('Audio selection expired.');
@@ -435,11 +441,17 @@ async function run(desktop, a, signal) {
     signal?.throwIfAborted();
     if (!rows.some((r) => r.connected && key(r) === key(a.target))) throw Error('Audio device changed.');
     desktop.audioMemory.set(a.flow, key(a.target));
-    return { verified: true, evidence:'local audio preference saved',private: true, text: 'Preferred audio device saved locally.' };
+    return {
+      verified: true,
+      evidence: 'local audio preference saved',
+      private: true,
+      text: 'Preferred audio device saved locally.',
+    };
   }
   if (a.task === 'pages')
     return {
-      verified: true,evidence:'bundled settings catalog',
+      verified: true,
+      evidence: 'bundled settings catalog',
       private: true,
       text: 'Choose a page by saying “Open” followed by its name and “settings”.',
       detail: pages.map((p) => p.names[0] + (p.minBuild >= 22000 ? ' · Windows 11' : '')).join('\n'),
@@ -448,14 +460,22 @@ async function run(desktop, a, signal) {
     throw Error('Device selection expired. Choose again.');
   if (['page', 'guide'].includes(a.task) && !pageFor(a)) throw Error('Unsupported settings page.');
   const result = await desktop.invoke(
-    { ...a,labels:pageFor(a)?.names, minBuild: pageFor(a)?.minBuild, scanId: a.task === 'status' ? desktop.monitor?.id : undefined },
+    {
+      ...a,
+      labels: pageFor(a)?.names,
+      minBuild: pageFor(a)?.minBuild,
+      scanId: a.task === 'status' ? desktop.monitor?.id : undefined,
+    },
     signal,
   );
   if (a.task === 'scan' && result.scanId && result.status === 'running')
     desktop.monitor?.track(result.scanId);
   signal?.throwIfAborted();
   if (result.uncertain || !result.verified)
-    throw Object.assign(Error(result.text || 'Check the result in Windows.'), { uncertain: true,manual:result.status==='needs_user' });
+    throw Object.assign(Error(result.text || 'Check the result in Windows.'), {
+      uncertain: true,
+      manual: result.status === 'needs_user',
+    });
   if (['connect', 'disconnect'].includes(a.task))
     desktop.recentDevice = { key: key(a.target), expires: Date.now() + 300000 };
   if (a.task === 'scan' && ['failed', 'cancelled'].includes(result.status)) throw Error(result.text);
@@ -470,16 +490,16 @@ async function run(desktop, a, signal) {
   return { ...result, private: true, status: result.status || 'completed' };
 }
 class ScanMonitor {
-  constructor(dir, read, allowed, notify, persist = () => true,vault) {
+  constructor(dir, read, allowed, notify, persist = () => true, vault) {
     this.file = path.join(dir, 'scan-watch.json');
     this.read = read;
     this.allowed = allowed;
     this.notify = notify;
     this.persist = persist;
     try {
-      this.vault=vault;
-      const saved=JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      const {id,since}=saved.sealed?JSON.parse(vault.open(saved.sealed)):saved;
+      this.vault = vault;
+      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const { id, since } = saved.sealed ? JSON.parse(vault.open(saved.sealed)) : saved;
       if (persist() && /^[a-f0-9-]{36}$/i.test(id) && Number.isFinite(since)) this.track(id, since);
     } catch {}
   }
@@ -488,8 +508,8 @@ class ScanMonitor {
     this.since = since;
     if (this.persist())
       try {
-        const state=JSON.stringify({id,since});
-        fs.writeFileSync(this.file, this.vault?JSON.stringify({sealed:this.vault.seal(state)}):state);
+        const state = JSON.stringify({ id, since });
+        fs.writeFileSync(this.file, this.vault ? JSON.stringify({ sealed: this.vault.seal(state) }) : state);
       } catch {}
     clearInterval(this.timer);
     this.timer = setInterval(() => void this.poll(), 30000);
@@ -504,7 +524,7 @@ class ScanMonitor {
       if (!this.allowed() || id !== this.id) return;
       if (r.scanId === id && r.verified && ['completed', 'cancelled', 'failed'].includes(r.status)) {
         this.stop();
-        this.notify({ title: 'Windows Security', text:r.text, private:true },r);
+        this.notify({ title: 'Windows Security', text: r.text, private: true }, r);
       } else if (Date.now() - this.since > 48 * 3600000) {
         this.stop();
         this.notify({ title: 'Windows Security', text: 'Scan outcome unavailable. Check Windows Security.' });

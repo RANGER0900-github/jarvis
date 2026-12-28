@@ -65,14 +65,12 @@ test('complete source to workbook pipeline with persisted graph and readback', a
   t.mock.method(require('../src/research'), 'research', async (query, ctx, opts) => {
     assert.equal(opts.deep, true);
     assert.match(query, /solar panels/);
-    return [1, 2, 3]
-      .slice(0, countSources)
-      .map((i) => ({
-        title: 'source ' + i,
-        excerpt: 'example',
-        date: '2026',
-        url: 'https://example.org/' + i,
-      }));
+    return [1, 2, 3].slice(0, countSources).map((i) => ({
+      title: 'source ' + i,
+      excerpt: 'example',
+      date: '2026',
+      url: 'https://example.org/' + i,
+    }));
   });
   const job = q.submit(solar);
   await idle(q);
@@ -243,8 +241,13 @@ test('editing a blocked job replans without silently skipping its new objective'
     settings,
     run: async (j, s) =>
       s.tool === 'plan'
-        ? { text: 'ok',verified:true,evidence:'validated fixture graph', expansion: await expand(j, p, {}, c) }
-        : { text: s.data.query, verified: true,evidence:'fixture source inventory' },
+        ? {
+            text: 'ok',
+            verified: true,
+            evidence: 'validated fixture graph',
+            expansion: await expand(j, p, {}, c),
+          }
+        : { text: s.data.query, verified: true, evidence: 'fixture source inventory' },
   });
   const job = q.submit(solar);
   await idle(q);

@@ -86,8 +86,8 @@ test('stdio discovery, pagination, grants, resource isolation, prompts, writes a
   j = await run(q, 'MCP Team/create_issue {"title":"new"}');
   assert.equal(j.status, 'completed');
   assert.equal(j.steps[0].committed, true);
-  assert.equal(j.steps[0].output.status,'accepted');
-  assert.equal(j.outcome,'partial');
+  assert.equal(j.steps[0].output.status, 'accepted');
+  assert.equal(j.outcome, 'partial');
   j = await run(q, 'MCP Team/create_issue {}');
   assert.equal(j.status, 'failed');
   assert.ok(!j.steps[0].committed);

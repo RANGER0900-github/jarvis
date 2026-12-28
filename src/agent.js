@@ -329,7 +329,7 @@ class Agent {
       s.status !== 'uncertain' ||
       q.running(j) ||
       q.suspended ||
-      j.status === 'cancelled'
+      q.blocked()
     )
       throw Error('No matching interrupted operation.');
     const c = new AbortController(),
@@ -337,7 +337,7 @@ class Agent {
         j.status !== 'waiting' ||
         q.suspended ||
         q.running(j) ||
-        j.status === 'cancelled' ||
+        q.blocked() ||
         q.jobs.get(id) !== j ||
         j.steps[step] !== s ||
         s.status !== 'uncertain' ||

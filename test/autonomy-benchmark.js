@@ -28,7 +28,12 @@ async function measure(jobMode) {
     settings: { ...settings, jobMode },
     run: async (j, s, c) => {
       if (s.tool === 'plan')
-        return { text: 'ready', verified: true, evidence:'benchmark fixture output', expansion: await expand(j, settings, {}, c) };
+        return {
+          text: 'ready',
+          verified: true,
+          evidence: 'benchmark fixture output',
+          expansion: await expand(j, settings, {}, c),
+        };
       if (s.tool === 'research') {
         peak = Math.max(peak, ++active);
         await delay(40);
@@ -38,7 +43,7 @@ async function measure(jobMode) {
         assert.equal(s.tool, 'synthesis');
         assert.equal(completed, 4);
       }
-      return { text: 'ok', verified: true, evidence:'benchmark fixture output' };
+      return { text: 'ok', verified: true, evidence: 'benchmark fixture output' };
     },
   });
   const start = performance.now();
