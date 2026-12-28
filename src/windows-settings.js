@@ -414,7 +414,7 @@ async function run(desktop, a, signal) {
       defaultapps: 'Default apps determine which program opens a file type or link.',
     };
     return {
-      verified: true,
+      verified: true,evidence:'local settings reference',
       text:
         (help[page.id] ||
           (page.id.startsWith('privacy-')
@@ -427,7 +427,7 @@ async function run(desktop, a, signal) {
   }
   if (a.task === 'forgetAudio') {
     desktop.audioMemory.clear();
-    return { verified: true, private: true, text: 'Preferred audio devices cleared.' };
+    return { verified: true, evidence:'local audio preference saved',private: true, text: 'Preferred audio devices cleared.' };
   }
   if (a.task === 'saveAudio') {
     if (!a.target || !(a.expires > Date.now())) throw Error('Audio selection expired.');
@@ -435,11 +435,11 @@ async function run(desktop, a, signal) {
     signal?.throwIfAborted();
     if (!rows.some((r) => r.connected && key(r) === key(a.target))) throw Error('Audio device changed.');
     desktop.audioMemory.set(a.flow, key(a.target));
-    return { verified: true, private: true, text: 'Preferred audio device saved locally.' };
+    return { verified: true, evidence:'local audio preference saved',private: true, text: 'Preferred audio device saved locally.' };
   }
   if (a.task === 'pages')
     return {
-      verified: true,
+      verified: true,evidence:'bundled settings catalog',
       private: true,
       text: 'Choose a page by saying “Open” followed by its name and “settings”.',
       detail: pages.map((p) => p.names[0] + (p.minBuild >= 22000 ? ' · Windows 11' : '')).join('\n'),
@@ -448,14 +448,14 @@ async function run(desktop, a, signal) {
     throw Error('Device selection expired. Choose again.');
   if (['page', 'guide'].includes(a.task) && !pageFor(a)) throw Error('Unsupported settings page.');
   const result = await desktop.invoke(
-    { ...a, minBuild: pageFor(a)?.minBuild, scanId: a.task === 'status' ? desktop.monitor?.id : undefined },
+    { ...a,labels:pageFor(a)?.names, minBuild: pageFor(a)?.minBuild, scanId: a.task === 'status' ? desktop.monitor?.id : undefined },
     signal,
   );
   if (a.task === 'scan' && result.scanId && result.status === 'running')
     desktop.monitor?.track(result.scanId);
   signal?.throwIfAborted();
   if (result.uncertain || !result.verified)
-    throw Object.assign(Error(result.text || 'Check the result in Windows.'), { uncertain: true });
+    throw Object.assign(Error(result.text || 'Check the result in Windows.'), { uncertain: true,manual:result.status==='needs_user' });
   if (['connect', 'disconnect'].includes(a.task))
     desktop.recentDevice = { key: key(a.target), expires: Date.now() + 300000 };
   if (a.task === 'scan' && ['failed', 'cancelled'].includes(result.status)) throw Error(result.text);

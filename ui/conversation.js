@@ -160,7 +160,10 @@
         html +=
           btn('pause', 'Pause') +
           (pending.length > 1 ? btn('priority', j.priority ? 'Normal priority' : 'Prioritize') : '');
-      else if (!j.steps.some((x) => x.status === 'uncertain')) {
+      else if(j.steps.some(x=>x.status==='uncertain')){
+        const pendingCheck=j.steps.find(x=>x.status==='uncertain'&&x.intent&&(x.intent.target||x.intent.endpoint||x.intent.display));
+        if(pendingCheck)html+=btn('recheck','Check again','data-step="'+pendingCheck.id+'"');
+      }else {
         if (s?.need && j.status === 'waiting')
           html += btn(
             'focusQuestion',
@@ -169,6 +172,7 @@
           );
         if ((!s?.need || j.status === 'paused') && s?.tool !== 'clarify')
           html += btn('resume', j.status === 'paused' ? 'Resume' : 'Retry');
+        if(s&&!s.committed&&s.tool!=='clarify'&&['waiting','failed'].includes(s.status)&&!j.steps.some(x=>x.deps.includes(s.id)))html+=btn('skip','Skip','data-step="'+s.id+'"');
         html += btn('edit', 'Revise');
       }
       html += btn('cancel', 'Cancel') + '</div>';

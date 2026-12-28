@@ -30,7 +30,7 @@ function job(j) {
     questions: steps.filter((s) => s.need).map((s) => s.id),
     failures: steps.filter((s) => ['failed', 'uncertain'].includes(s.status)).map((s) => s.id),
     verified: steps
-      .filter((s) => s.status === 'completed' && (s.evidence || s.output?.verified || s.receipt))
+      .filter((s) => s.status === 'completed' && (s.evidence || s.receipt))
       .map((s) => s.id),
     artifacts: steps
       .filter((s) => s.output?.artifactId)

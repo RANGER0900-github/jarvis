@@ -82,9 +82,9 @@ test('Notepad dictation stays literal and is tied to the launched window in the 
   const desktop = new Desktop();
   desktop.invoke = async (a) => {
     actions.push(a);
-    if (a.op === 'launch') return { binding, text: 'opened', verified: true };
+    if (a.op === 'launch') return { binding, text: 'opened',verified:true,evidence:'fixture window binding' };
     if (a.inspect) return { app: 'notepad', ...binding };
-    return { text: 'written', verified: true };
+    return { text: 'written',verified:true,evidence:'fixture text readback' };
   };
   const agent = new Agent({
     settings: { access: 'full', desktop: true, provider: 'offline', project: 'Default' },

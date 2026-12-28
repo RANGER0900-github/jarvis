@@ -40,6 +40,7 @@ const options = {
     'Windows control',
     'Inspect Windows apps and control visible fields. Ask first reviews registered launches, switching, control changes, typing, clicks and screenshots.',
   ],
+  verifyVision:['Monitor','Optional Settings image verification','When local checks fail, allow a cropped Settings heading to be reviewed by your selected cloud model. Requires Windows control and cloud access. Private mode stays local.'],
   miniPanel: [
     'PanelTop',
     'Compact panel',
@@ -593,7 +594,7 @@ function preferences() {
     ) +
     '</div>' +
     '<div class="group">Permissions and appearance</div>' +
-    group(['browser', 'desktop', 'startup', 'miniPanel', 'motion']);
+    group(['browser', 'desktop','verifyVision', 'startup', 'miniPanel', 'motion']);
 }
 function routeInfo() {
   const active = snapshot.connections.filter(

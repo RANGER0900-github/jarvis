@@ -243,8 +243,8 @@ test('editing a blocked job replans without silently skipping its new objective'
     settings,
     run: async (j, s) =>
       s.tool === 'plan'
-        ? { text: 'ok', verified: true, expansion: await expand(j, p, {}, c) }
-        : { text: s.data.query, verified: true },
+        ? { text: 'ok',verified:true,evidence:'validated fixture graph', expansion: await expand(j, p, {}, c) }
+        : { text: s.data.query, verified: true,evidence:'fixture source inventory' },
   });
   const job = q.submit(solar);
   await idle(q);

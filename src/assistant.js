@@ -157,7 +157,7 @@ async function workspaceRequest(action, ctx, approve) {
           '? This starts a fresh conversation.',
       );
       ctx.selectProject(action.name, action.create);
-      return { text: 'Active project is ' + w.active + '.' };
+      return {verified:true,evidence:'active project name', text: 'Active project is ' + w.active + '.' };
     case 'remember':
       if (require('./recall').sensitive(action.text))
         throw Error('Review sensitive information separately in Workspace.');
@@ -171,7 +171,7 @@ async function workspaceRequest(action, ctx, approve) {
     case 'list': {
       const files = w.list();
       return {
-        text: files.length
+        verified:true,evidence:'project file inventory',text: files.length
           ? 'Found ' + files.length + ' files in ' + w.active + '.'
           : 'No files in ' + w.active + '.',
         detail: files.join('\n'),
@@ -181,7 +181,7 @@ async function workspaceRequest(action, ctx, approve) {
   const file = w.read(action.name);
   if (action.op === 'read') {
     if (file.text === null) throw new Error('File not found in the current project.');
-    return { text: file.text.slice(0, 600) || 'Empty file.', detail: file.text };
+    return {verified:true,evidence:'local file readback', text: file.text.slice(0, 600) || 'Empty file.', detail: file.text };
   }
   if (file.text !== null && !action.edit)
     throw new Error('The file already exists. Use “edit” or choose another name.');

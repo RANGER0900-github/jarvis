@@ -596,6 +596,21 @@ function resolveListing(list, p, links, index, now = Date.now()) {
     throw Error('Those results changed. Say “list links” again.');
   return list.entries;
 }
+async function visibleContent(p,signal){
+  const url=p.url();
+  for(const ms of [0,120,350,700]){
+    signal?.throwIfAborted();
+    if(ms)await require('node:timers/promises').setTimeout(ms,undefined,{signal});
+    if(p.isClosed()||p.url()!==url)return false;
+    const ready=await p.evaluate(()=>{
+      if(document.hidden||!document.body||document.readyState==='loading')return false;
+      const text=document.body.innerText.trim();
+      if(/^(loading[. …]*|access denied|just a moment[.…]*|checking your browser|internal server error|page not found)$/i.test(text))return false;
+      return text.length>0||[...document.querySelectorAll('img,video,canvas,input,button')].some(el=>el.getClientRects().length>0)
+    }).catch(()=>false);
+    if(ready&&p.url()===url)return true;
+  }return false;
+}
 async function controlPage(p, a, owner) {
   if (['controls', 'tables', 'fields'].includes(a.op)) {
     const url = p.url();
@@ -731,13 +746,14 @@ async function controlPage(p, a, owner) {
   const before = p.url();
   const options = { waitUntil: 'domcontentloaded' };
   if (a.op === 'reload') {
-    await p.reload(options);
+    const loaded=await p.reload(options);
+    if(!loaded?.ok()||!await visibleContent(p))return {verified:false,text:'The refreshed page could not be verified.'};
     return { verified: true, text: 'Refreshed the page.', detail: await titleOf(p) };
   }
   const response = a.op === 'back' ? await p.goBack(options) : await p.goForward(options);
   if (!response && before === p.url()) return { text: 'There is no further history in that direction.' };
   return {
-    verified: !!response?.ok() || before !== p.url(),
+    verified: (response ? response.ok() : before!==p.url()) && await visibleContent(p),
     text: 'Moved ' + a.op + '.',
     detail: await titleOf(p),
   };
@@ -1025,7 +1041,16 @@ class Browser {
     return prepared;
   }
 
-  async run(a, signal, stage) {
+  async run(a,signal,stage){
+    const r=await this.dispatch(a,signal,stage);
+    signal?.throwIfAborted();
+    if(!r?.verified || r.evidence)return r;
+    const evidence=a.kind==='youtube'?(a.query||a.op==='next'||a.op==='choose'?'video identity and advancing playback':a.op==='schedule'||a.op==='unschedule'?'in-session timer state':'video identity and player '+a.op+' readback'):
+      a.kind==='tab'?(a.op==='close'?'tab closed':a.op==='list'?'browser tab inventory':'active tab visibility'):
+      a.kind==='page'?({list:'page inventory',links:'visible link inventory',read:'page text readback',find:'text match',scroll:'scroll position',back:'history navigation',forward:'history navigation',reload:'document reloaded'})[a.op]:undefined;
+    return evidence?{...r,evidence}:r;
+  }
+  async dispatch(a, signal, stage) {
     signal?.throwIfAborted();
     if (a.kind === 'web') {
       if (a.op === 'channel') return this.channel(a.channel, signal);
@@ -1167,11 +1192,18 @@ class Browser {
           }
           return result;
         }
-        if (create) return { verified: !!response?.ok(), text: 'New tab opened.' };
+        const dest=new URL(current.url()), requested=new URL(url);
+        const same=dest.hostname.replace(/^www\./,'')===requested.hostname.replace(/^www\./,'')&&dest.port===requested.port&&
+        (requested.protocol===dest.protocol||requested.protocol==='http:'&&dest.protocol==='https:');
+        const samePath=dest.pathname.replace(/\/$/,'')===requested.pathname.replace(/\/$/,'')&&[...requested.searchParams].every(([k,v])=>dest.searchParams.getAll(k).includes(v))&&(!requested.hash||dest.hash===requested.hash);
+        if(!same||!samePath||!response?.ok()||!await visibleContent(current,signal)||current.url()!==dest.href)
+          return {verified:false,text:'The page redirected or did not show the expected content. Check the tab.'};
+        const evidence='requested destination and visible document';
+        if(create)return {verified:true,evidence,text:'New tab opened.'};
         if (a.kind === 'search')
-          return { verified: !!response?.ok(), text: 'I opened the search results.', detail: a.query };
+          return { verified:true,evidence,text:'Opened the search page.',detail:a.query };
         return {
-          verified: !!response?.ok(),
+          verified:true,evidence,
           text: 'Opened ' + new URL(url).hostname.replace(/^www\./, '') + '.',
         };
       }

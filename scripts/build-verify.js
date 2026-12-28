@@ -80,7 +80,7 @@ async function verify() {
       'node_modules/pdfjs-dist/build/pdf.min.mjs',
       'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
       'node_modules/linkedom/cjs/index.js',
-      'src/desktop.ps1',
+      'src/desktop.ps1','src/observe.ps1','src/recovery.js',
       'src/windows-settings.js',
       'src/settings-pages.js',
       'src/windows-settings.ps1',

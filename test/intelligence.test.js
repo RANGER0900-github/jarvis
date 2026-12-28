@@ -29,13 +29,13 @@ test('missing details bind to trusted fields under Full access, retaining indepe
         prepare: (a) => a,
         run: (a) => {
           calls.push(a.value);
-          return { text: 'Done.', verified: true };
+          return { text: 'Done.', verified: true,evidence:'fixture volume readback' };
         },
       },
       utility: {
         run: (a) => {
           calls.push(a.duration);
-          return { text: 'Timer set.', verified: true };
+          return { text: 'Timer set.', verified: true,evidence:'fixture timer record' };
         },
       },
     }),

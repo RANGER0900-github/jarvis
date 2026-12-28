@@ -20,10 +20,15 @@ function Open-Page($page){
  for($i=0;$i -lt 15;$i++){
   Start-Sleep -Milliseconds 200
   if(Get-Process SystemSettings -ErrorAction SilentlyContinue){
-   return (Ok 'Requested the settings page. Windows may redirect unavailable pages.' 'Settings process detected')
+   break
   }
  }
- Fail 'Windows did not confirm that Settings opened.'
+ try{
+  $root=Settings-Root $null
+  $title=Find-Heading $root $q.labels
+  if($title){return (Ok ('Settings page: '+$title) 'Settings window and page heading')}
+ }catch{}
+ return @{verified=$false;status='needs_user';text='Page requested. I could not confirm its heading. Check the destination in Settings.'}
 }
 function Read-Scan($wanted){
  $events=Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational';Id=1000,1001,1002,1005} -MaxEvents 60 -ErrorAction SilentlyContinue
@@ -140,7 +145,7 @@ public class JarvisAudio {
 # UI Automation only inside an identified SystemSettings window.
 function Settings-Root($page){
  Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
- Start-Process -FilePath ('ms-settings:'+$page)
+ if($page){Start-Process -FilePath ('ms-settings:'+$page)}
  for($i=0;$i -lt 12;$i++){
   Start-Sleep -Milliseconds 300
   $windows=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
@@ -157,6 +162,16 @@ function Settings-Root($page){
   }
  }
  Fail 'Open Settings in the foreground and try again.'
+}
+function Find-Heading($root,$labels){
+ for($i=0;$i -lt 4;$i++){
+  foreach($el in (Elements $root)){
+   if($el.Current.IsOffscreen -or $labels -notcontains $el.Current.Name){continue}
+   if($el.Current.ControlType.ProgrammaticName -eq 'ControlType.Text' -and
+      ($el.Current.AutomationId -match 'Header|Heading|PageTitle|TitleText|Breadcrumb' -or $el.Current.ClassName -match 'Heading')){return $el.Current.Name}
+  }
+  Start-Sleep -Milliseconds 250
+ }
 }
 function Elements($root){
  $root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Where-Object {$_.Current.Name -and $_.Current.IsEnabled}
@@ -360,7 +375,11 @@ function Main{
   $script:failure='Brightness control unavailable. Use Display settings or your monitor controls.'
   $mon=@(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Where-Object Active)
   if($mon.Count -ne 1){return (Guide display $script:failure)}
-  if($task -eq 'brightness'){return (Ok ('Brightness '+$mon[0].CurrentBrightness+' percent.'))}
+  if($task -eq 'brightness'){
+   $r=Ok ('Brightness '+$mon[0].CurrentBrightness+' percent.')
+   $r.level=$mon[0].CurrentBrightness;$r.display=$mon[0].InstanceName;return $r
+  }
+  if($q.expectedTarget -and $q.expectedTarget -ne $mon[0].InstanceName){Fail 'Monitor changed. Choose again.'}
   if($q.value -lt 0 -or $q.value -gt 100){Fail 'Invalid brightness.'}
   $methods=@(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods|Where-Object {$_.InstanceName -eq $mon[0].InstanceName})
   if($methods.Count -ne 1){Fail $script:failure}

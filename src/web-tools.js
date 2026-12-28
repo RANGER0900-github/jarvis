@@ -213,19 +213,19 @@ class WebTools {
       if (!this.owner.pair) throw Error('Pair from the main Jarvis window.');
       this.bridge = await this.owner.pair(signal);
       return {
-        verified: true,
+        verified: true,evidence:'temporary pairing listener',
         private: true,
         text: 'Pairing code copied for two minutes. Load the extension folder, then use its icon on the tab to share.',
       };
     }
     if (a.op === 'status')
       return {
-        verified: true,
+        verified:true,evidence:'tab bridge heartbeat',
         text: this.bridge?.connected ? 'One tab is shared.' : 'No personal tab is shared.',
       };
     if (a.op === 'disconnect') {
       this.reset();
-      return { verified: true, text: 'Browser sharing stopped.' };
+      return { verified:true,evidence:'listener disposed',text:'Browser sharing stopped.' };
     }
     if (write.has(a.op)) {
       const token = this.pending.get(a);
@@ -292,7 +292,7 @@ class WebTools {
     }
     if (typeof result.content === 'string')
       return {
-        verified: !!result.content,
+        verified: !!result.content,evidence:'visible document text',
         private: true,
         text: result.content.slice(0, 450) || 'No readable text.',
         detail: result.content,

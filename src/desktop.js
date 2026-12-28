@@ -183,9 +183,11 @@ const needsTarget = new Set([...apps.changing, 'type', 'click', 'screenshot']);
 class Desktop {
   constructor({ scriptPath = path.join(__dirname, 'desktop.ps1') } = {}) {
     this.scriptPath = scriptPath;
+
     this.inFlight = new Set();
   }
 
+  get nativeVerification(){return process.platform==='win32'&&this.invoke===Desktop.prototype.invoke}
   async prepare(action, signal) {
     signal?.throwIfAborted();
     if (action.op === 'setting') return require('./windows-settings').prepare(this, action, signal);
@@ -238,7 +240,7 @@ class Desktop {
     if (action.op === 'read') {
       const excerpt = result.detail.slice(0, 16_000);
       const speech = excerpt.length > 950 ? excerpt.slice(0, 950) + '…' : excerpt;
-      return { text: speech, detail: result.text + '\n\n' + excerpt };
+      return { ...result,text: speech, detail: result.text + '\n\n' + excerpt };
     }
     return result;
   }
@@ -251,7 +253,7 @@ class Desktop {
       apps.native.has(request.op) ||
       (request.op === 'launch' &&
         ['downloads', 'documents', 'desktop', 'music', 'videos', 'pictures'].includes(request.app));
-    const script = fs.readFileSync(
+    const script = request.op==='observe'?observationScript():fs.readFileSync(
       request.op === 'setting'
         ? path.join(__dirname, 'windows-settings.ps1')
         : useApps
@@ -305,4 +307,9 @@ class Desktop {
   }
 }
 
-module.exports = { parseDesktop, Desktop, percentage };
+function observationScript(){
+ const raw=fs.readFileSync(path.join(__dirname,'desktop.ps1'),'utf8');
+ const section=(a,b)=>raw.slice(raw.indexOf('function '+a),raw.indexOf('function '+b));
+ return section('Get-WinResult','Send-Media')+section('Get-OcrText','Read-Display')+fs.readFileSync(path.join(__dirname,'observe.ps1'),'utf8');
+}
+module.exports = { parseDesktop, Desktop, percentage,observationScript };

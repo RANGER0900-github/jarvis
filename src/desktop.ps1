@@ -181,6 +181,7 @@ interface IDevices {
 [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("D666063F-1587-4E43-81F1-B948E807363F")]
 interface IDevice {
     void Activate(ref Guid iid, uint context, IntPtr parameters, out IEndpoint endpoint);
+    void Store();void Id([MarshalAs(UnmanagedType.LPWStr)]out string id);
 }
 [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("5CDF2C82-841E-4546-9722-0CF74078229A")]
 interface IEndpoint {
@@ -193,9 +194,13 @@ interface IEndpoint {
     void GetMute([MarshalAs(UnmanagedType.Bool)]out bool mute);
 }
 public static class Sound {
-    public static string Apply(string mode, int amount) {
+    public static string Device;
+    public static int Level;
+    public static string Apply(string mode, int amount,string expectedId) {
         IDevice device;
         ((IDevices)new MMDevices()).GetDefaultAudioEndpoint(0,1,out device);
+        device.Id(out Device);
+        if(!String.IsNullOrEmpty(expectedId)&&Device!=expectedId)throw new Exception();
         Guid id = typeof(IEndpoint).GUID;
         IEndpoint endpoint;
         device.Activate(ref id, 23, IntPtr.Zero, out endpoint);
@@ -213,11 +218,13 @@ public static class Sound {
         bool muted;
         endpoint.GetMute(out muted);
         if (Math.Abs(value-expected)>0.02 || (mode=="mute" && !muted) || (mode=="unmute" && muted)) throw new Exception();
-        return "Volume is " + Math.Round(value*100) + " percent" + (muted ? ", muted." : ".");
+        Level=(int)Math.Round(value*100);
+        return "Volume is "  + Math.Round(value*100) + " percent" + (muted ? ", muted." : ".");
     }
 }
 '@
-    return @{verified=$true;evidence="audio endpoint readback"; text = [Sound]::Apply($req.mode, [int]$req.value) }
+    $msg=[Sound]::Apply($req.mode,[int]$req.value,[string]$req.expectedTarget)
+    return @{verified=$true;evidence='audio endpoint readback';text=$msg;endpoint=[Sound]::Device;level=[Sound]::Level}
 }
 
 function Get-WinResult($operation, [type]$resultType) {
@@ -522,7 +529,7 @@ function Invoke-Request {
                 return @{text='Check the window.';uncertain=$true}
             }
         }
-        'switch' { if ([Desk]::Switch($window,$false)) { Start-Sleep -Milliseconds 300;return @{text='Window switch requested.';verified=([Desk]::GetForegroundWindow() -ne $window)} } }
+        'switch' { if ([Desk]::Switch($window,$false)) { Start-Sleep -Milliseconds 300;return @{text='Window switch requested.';evidence='foreground handle changed';verified=([Desk]::GetForegroundWindow() -ne $window)} } }
         'showDesktop' { if ([Desk]::Switch($window,$true)) { return @{text='Desktop toggle sent.';uncertain=$true} } }
         'read' { return Read-Display $window }
         'screenshot' { return Read-Display $window }

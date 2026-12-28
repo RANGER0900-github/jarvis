@@ -154,7 +154,7 @@ function sequence(raw, language) {
 }
 async function runSteps(item, ctx, run) {
   const steps = item.steps,
-    done = [];
+    done = [], proofs=[];
   for (const step of steps) {
     if (['browser', 'desktop'].includes(step.scope) && !ctx.settings[step.scope])
       throw Error(
@@ -176,6 +176,7 @@ async function runSteps(item, ctx, run) {
       if (s.scope === 'browser' && result.verified !== true) throw Error(result.text);
       if (s.scope === 'utility' && !/^Timer set/.test(result.text)) throw Error(result.text);
       if (result.target) target = result.target;
+      if(result.evidence&&result.verified)proofs.push(result.evidence);
       done.push(result.text);
     } catch (e) {
       ctx.signal.throwIfAborted();
@@ -186,7 +187,7 @@ async function runSteps(item, ctx, run) {
       };
     }
   }
-  return { text: done.join(' '), detail: done.map((t, i) => i + 1 + '. ' + t).join('\n') };
+  return { ...(proofs.length===steps.length?{verified:true,evidence:proofs.join(' · ')}:{}),text: done.join(' '), detail: done.map((t, i) => i + 1 + '. ' + t).join('\n') };
 }
 const hasSecret = (s) =>
   /\b(?:AIza[\w-]{25,}|nvapi-[\w-]{16,}|sk-[\w-]{16,}|gh[pousr]_[\w-]{16,}|Bearer\s+[\w.-]{15,}|(?:password|passcode|api[ _-]?key|otp|secret token)\s*(?:[:=]|is\b|hai\b)\s*\S+)/i.test(

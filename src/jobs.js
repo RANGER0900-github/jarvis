@@ -19,6 +19,7 @@ class Journal {
     this.db = new DatabaseSync(file);
     this.vault = vault;
     this.cache = new WeakMap();
+    this.ledger=new (require('./recovery').Ledger)(this);
     this.db.exec(
       'PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS job_steps(job TEXT, step INTEGER, payload TEXT NOT NULL,PRIMARY KEY(job,step)); CREATE TABLE IF NOT EXISTS job_events(seq INTEGER PRIMARY KEY,job TEXT,payload TEXT NOT NULL);CREATE INDEX IF NOT EXISTS job_events_by_job ON job_events(job,seq);PRAGMA user_version=2',
     );
@@ -342,7 +343,7 @@ class Scheduler {
     delete s.choices;
     delete s.form;
     delete s.questionId;
-    delete s.stage;
+    delete s.stage;delete s.diagnosis;
     this.save(j);
     const check = () => {
       signal.throwIfAborted();
@@ -396,6 +397,7 @@ class Scheduler {
         }
         j.reviewed = true;
       }
+      const recoveryStart=this.now();
       for (let n = 1; n <= 3; n++) {
         check();
         s.attempts = (s.attempts || 0) + 1;
@@ -440,7 +442,8 @@ class Scheduler {
           if (result?.failed || result?.verified === false)
             throw Error(result.text || 'The result was not verified.');
           if (result) s.evidence = require('./evidence').proof(s, result);
-          if (result?.receipt) {
+          if(result?.status==='accepted'&&j.steps.some(step=>step.deps.includes(s.id)))throw wait('The server acknowledged the action. Verify the destination before continuing.');
+          if(result?.receipt&&s.tool==='send'){
             s.receipt = result.receipt;
             s.status = 'completed';
             s.output = result;
@@ -453,11 +456,10 @@ class Scheduler {
           if (
             s.tool === 'mcp' &&
             s.committed &&
-            (!result.verified || !result.evidence) &&
-            this.settings.autonomy
+            (!result.verified || !result.evidence)
           )
             throw Error('No authoritative receipt.');
-          if (j.version === 2 && !s.evidence && s.tool !== 'ask')
+          if ((j.version === 2 || (s.committed && s.intent)) && !s.evidence && s.tool !== 'ask' && !['running','accepted'].includes(result.status))
             throw wait('The expected outcome could not be verified.');
           s.output = result;
           s.status = 'completed';
@@ -467,8 +469,8 @@ class Scheduler {
             signal.aborted ||
             s.committed ||
             !safeRead(s) ||
-            n === 3 ||
-            !(e.unavailable || e.status >= 500 || /timed out|ECONNRESET|HTTP 50\d/.test(e.message))
+            this.settings.recovery===false ||
+            !require('./recovery').retryable(e,s,n,this.now()-recoveryStart)
           )
             throw e;
           s.recoveries = [
@@ -483,6 +485,8 @@ class Scheduler {
       }
     } catch (e) {
       if (e.rejected) delete s.committed;
+      s.diagnosis=require('./recovery').diagnose(e);
+      if(e.manual&&!s.committed)e.waiting=true;
       if (e.need && !signal.aborted && !s.committed) {
         s.questionId = randomUUID();
         s.need = e.need;
@@ -492,7 +496,7 @@ class Scheduler {
       s.status = s.committed ? 'uncertain' : signal.aborted ? 'queued' : e.waiting ? 'waiting' : 'failed';
       s.error =
         s.status === 'uncertain'
-          ? 'Outcome unknown. Verify manually before starting another action.'
+          ? (e.manual&&!hasSecret(e.message)?String(e.message).slice(0,250):'Outcome unknown. '+s.diagnosis.advice)+' I won’t repeat this automatically.'
           : hasSecret(e.message)
             ? 'Check the connection.'
             : String(e.message).slice(0, 360);
@@ -574,7 +578,12 @@ class Scheduler {
       return;
     }
     if (this.running(j)) throw Error('Pause and wait for active steps to stop first.');
-    if (op === 'edit') {
+    if(op==='skip'){
+      const s=j.steps[step];
+      if(!s||s.committed||!['waiting','failed'].includes(s.status)||s.tool==='clarify'||j.steps.some(x=>x.deps.includes(step)))throw Error('Only uncommitted steps with no dependent work can be skipped.');
+      s.status='completed';s.output={status:'skipped',text:'Skipped by request.'};delete s.evidence;delete s.error;delete s.need;
+      j.status='queued';
+    }else if (op === 'edit') {
       const revised = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
       const past = j.steps.filter(
         (s) =>

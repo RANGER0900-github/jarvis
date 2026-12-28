@@ -29,6 +29,7 @@ function syntax(name, text) {
 function outcome(j) {
   const steps = j.steps;
   if (steps.some((s) => s.status === 'uncertain')) return 'uncertain';
+  if(steps.some(s=>s.output?.status==='running'))return 'running';
   if (steps.every((s) => s.status === 'completed'))
     return steps.every((s) => s.evidence) ? 'verified' : 'partial';
   return steps.some((s) => s.status === 'completed')
@@ -38,8 +39,9 @@ function outcome(j) {
       : 'failed';
 }
 function proof(s, result) {
-  if (result.receipt) return 'delivery receipt';
-  if (result.verified === true) return result.evidence || 'target state checked';
+  if (!result||result.failed||result.uncertain||result.verified===false||['running','accepted','needs_user','failed','cancelled','partial'].includes(result.status))return null;
+  if (s.tool==='send'&&result.receipt) return 'delivery receipt';
+  if (result.verified === true&&typeof result.evidence==='string'&&result.evidence.trim())return result.evidence;
   if (result.artifactId && result.version) return 'saved revision ' + result.version;
   if (result.url && s.tool === 'verify') return 'verified URL';
   if (s.tool === 'recipient' && result.person) return 'saved contact ID';
