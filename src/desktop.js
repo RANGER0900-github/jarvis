@@ -187,7 +187,9 @@ class Desktop {
     this.inFlight = new Set();
   }
 
-  get nativeVerification(){return process.platform==='win32'&&this.invoke===Desktop.prototype.invoke}
+  get nativeVerification() {
+    return process.platform === 'win32' && this.invoke === Desktop.prototype.invoke;
+  }
   async prepare(action, signal) {
     signal?.throwIfAborted();
     if (action.op === 'setting') return require('./windows-settings').prepare(this, action, signal);
@@ -240,7 +242,7 @@ class Desktop {
     if (action.op === 'read') {
       const excerpt = result.detail.slice(0, 16_000);
       const speech = excerpt.length > 950 ? excerpt.slice(0, 950) + '…' : excerpt;
-      return { ...result,text: speech, detail: result.text + '\n\n' + excerpt };
+      return { ...result, text: speech, detail: result.text + '\n\n' + excerpt };
     }
     return result;
   }
@@ -253,14 +255,17 @@ class Desktop {
       apps.native.has(request.op) ||
       (request.op === 'launch' &&
         ['downloads', 'documents', 'desktop', 'music', 'videos', 'pictures'].includes(request.app));
-    const script = request.op==='observe'?observationScript():fs.readFileSync(
-      request.op === 'setting'
-        ? path.join(__dirname, 'windows-settings.ps1')
-        : useApps
-          ? path.join(__dirname, 'windows-apps.ps1')
-          : this.scriptPath,
-      'utf8',
-    );
+    const script =
+      request.op === 'observe'
+        ? observationScript()
+        : fs.readFileSync(
+            request.op === 'setting'
+              ? path.join(__dirname, 'windows-settings.ps1')
+              : useApps
+                ? path.join(__dirname, 'windows-apps.ps1')
+                : this.scriptPath,
+            'utf8',
+          );
     const system = path.join(process.env.SystemRoot, 'System32');
     const executable = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     return new Promise((resolve, reject) => {
@@ -307,9 +312,13 @@ class Desktop {
   }
 }
 
-function observationScript(){
- const raw=fs.readFileSync(path.join(__dirname,'desktop.ps1'),'utf8');
- const section=(a,b)=>raw.slice(raw.indexOf('function '+a),raw.indexOf('function '+b));
- return section('Get-WinResult','Send-Media')+section('Get-OcrText','Read-Display')+fs.readFileSync(path.join(__dirname,'observe.ps1'),'utf8');
+function observationScript() {
+  const raw = fs.readFileSync(path.join(__dirname, 'desktop.ps1'), 'utf8');
+  const section = (a, b) => raw.slice(raw.indexOf('function ' + a), raw.indexOf('function ' + b));
+  return (
+    section('Get-WinResult', 'Send-Media') +
+    section('Get-OcrText', 'Read-Display') +
+    fs.readFileSync(path.join(__dirname, 'observe.ps1'), 'utf8')
+  );
 }
-module.exports = { parseDesktop, Desktop, percentage,observationScript };
+module.exports = { parseDesktop, Desktop, percentage, observationScript };

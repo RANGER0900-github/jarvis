@@ -174,7 +174,7 @@ async function runSteps(item, ctx, run) {
       ctx.signal.throwIfAborted();
       if (result.failed || result.verified === false) throw Error(result.text);
       if (s.scope === 'browser' && result.verified !== true) throw Error(result.text);
-      if (s.scope === 'utility' && !/^Timer set/.test(result.text)) throw Error(result.text);
+      if (s.scope === 'utility' && (!result.verified||!result.evidence)) throw Error(result.text);
       if (result.target) target = result.target;
       if(result.evidence&&result.verified)proofs.push(result.evidence);
       done.push(result.text);

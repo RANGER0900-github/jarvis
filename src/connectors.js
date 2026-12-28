@@ -303,6 +303,43 @@ class Discord {
     if (u.id !== id || u.bot || !u.username) throw wait('Discord could not verify this user.');
     return { id, name: u.username };
   }
+  async lookup(plan, signal, allowed) {
+    if (!plan.nonce || ![plan.channel, plan.recipient].every((x) => /^\d{16,20}$/.test(x))) return;
+    const read = async (route) => {
+      if (!allowed()) throw Error('Discord check disabled.');
+      return this.api(route, signal);
+    };
+    const bot = await read('/users/@me'),
+      route = '/channels/' + plan.channel;
+    const dm = await read(route);
+    if (
+      !bot.bot ||
+      !bot.id ||
+      dm.type !== 1 ||
+      dm.id !== plan.channel ||
+      dm.recipients?.length !== 1 ||
+      dm.recipients[0].id !== plan.recipient
+    )
+      return;
+    const messages = await read(route + '/messages?limit=50');
+    const matches = messages.filter(
+      (m) =>
+        m.channel_id === plan.channel &&
+        m.author?.id === bot.id &&
+        m.nonce === plan.nonce &&
+        /^\d{16,20}$/.test(m.id) &&
+        typeof m.content === 'string' &&
+        require('./recovery').sha(m.content) === plan.hash,
+    );
+    if (allowed() && matches.length === 1)
+      return {
+        receipt: matches[0].id,
+        verified: true,
+        evidence: 'matching Discord message and nonce',
+        text: 'Found the original message in Discord.',
+        private: true,
+      };
+  }
   async send(person, content, nonce, ctx, before = async () => {}) {
     const { signal, confirm, check, commit } = ctx;
     const u = await this.contact(person.id, signal);
@@ -320,7 +357,14 @@ class Discord {
       dm.recipients[0].id !== person.id
     )
       throw wait('Discord DM recipient could not be verified.');
-    commit();
+    commit({
+      family: 'discord',
+      name: 'send',
+      channel: dm.id,
+      recipient: person.id,
+      nonce,
+      hash: require('./recovery').sha(content),
+    });
     const msg = await this.api('/channels/' + dm.id + '/messages', signal, {
       content,
       nonce,

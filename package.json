@@ -21,6 +21,7 @@
     "ajv": "8.18.0",
     "echarts": "6.1.0",
     "ipaddr.js": "2.5.0",
+    "jszip": "3.10.2",
     "linkedom": "0.18.15",
     "onnxruntime-web": "1.22.0",
     "papaparse": "5.7.2",

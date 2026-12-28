@@ -77,7 +77,7 @@ test('multi-step requests validate permissions first and bind volume to verified
   ctx.browser = {
     run: async (a) => {
       calls.push(a);
-      return { verified: true, target, text: 'Done.' };
+      return { verified: true, evidence:'fixture media clock', target, text: 'Done.' };
     },
   };
   const plan = say('YouTube par Kesariya bajao aur volume 30 percent kar do aur das minute baad rok dena');

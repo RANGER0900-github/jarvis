@@ -179,7 +179,7 @@ class Studio {
     this.win.show();
     this.win.focus();
   }
-  async exportArtifact(a, format, signal = AbortSignal.timeout(30000)) {
+  async exportArtifact(a, format, signal = AbortSignal.timeout(30000),retry=false) {
     signal.throwIfAborted();
     enabled(this.settings, 'projectTools');
     enabled(this.settings, 'files');
@@ -228,6 +228,15 @@ class Studio {
       }
     } else throw Error('Unknown export format.');
     signal.throwIfAborted();
+    try{
+      await require('./evidence').validateExport(bytes,format,format==='xlsx'?tableOf(a)[0][0]:a.title,b=>this.decode(b,'application/pdf',signal));
+    }catch(error){
+      signal.throwIfAborted();
+      if(!retry)return this.exportArtifact(a,format,signal,true);
+      throw error;
+    }
+    signal.throwIfAborted();
+    enabled(this.settings,'files');enabled(this.settings,'projectTools');
     return this.lib.export(a.title, format, bytes);
   }
   async decode(bytes, type, signal, question) {

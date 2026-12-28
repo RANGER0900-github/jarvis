@@ -164,7 +164,8 @@ function Settings-Root($page){
  Fail 'Open Settings in the foreground and try again.'
 }
 function Find-Heading($root,$labels){
- for($i=0;$i -lt 4;$i++){
+ $tries=if($q.preferOcr){1}else{4}
+ for($i=0;$i -lt $tries;$i++){
   foreach($el in (Elements $root)){
    if($el.Current.IsOffscreen -or $labels -notcontains $el.Current.Name){continue}
    if($el.Current.ControlType.ProgrammaticName -eq 'ControlType.Text' -and

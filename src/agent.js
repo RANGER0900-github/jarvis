@@ -197,7 +197,7 @@ class Agent {
       }
       return this.snapshot(arg.compact);
     }
-    if(arg.op==='recheck')return this.recheck(arg.id,arg.step);
+    if (arg.op === 'recheck') return this.recheck(arg.id, arg.step);
     if (arg.op === 'save') q.submit(arg.text, { saved: true });
     else if (arg.op === 'start') q.submit(arg.text);
     else if (arg.op === 'options') {
@@ -319,16 +319,55 @@ class Agent {
     } else q.control(arg);
     return this.snapshot(arg.compact);
   }
-  async recheck(id,step){
-    const q=this.queue,j=q.get(id),s=j.steps[step];
-    if(!s?.intent||s.status!=='uncertain'||q.running(j)||q.suspended||j.status==='cancelled')throw Error('No matching interrupted operation.');
-    const c=new AbortController(),stale=()=>q.suspended||q.running(j)||j.status==='cancelled'||q.jobs.get(id)!==j||j.steps[step]!==s||s.status!=='uncertain'||q.get(id)!==j;
-    const result=await require('./recovery').reconcile(s.intent,{...this.context(c.signal),signal:c.signal,settings:this.settings,blocked:stale});
-    if(!result||stale())throw Error('The original state could not be confirmed. Nothing was repeated.');
-    s.status='completed';s.output=result;s.evidence=result.evidence;delete s.error;delete s.diagnosis;
-    j.status='queued';
-    if(q.save(j)===false){j.status='paused';throw Error('Checkpoint unavailable. Work is paused.')}
-    q.pump();return this.snapshot(true);
+  async recheck(id, step) {
+    const q = this.queue,
+      j = q.get(id),
+      s = j.steps[step];
+    if (
+      j.status !== 'waiting' ||
+      !s?.intent ||
+      s.status !== 'uncertain' ||
+      q.running(j) ||
+      q.suspended ||
+      j.status === 'cancelled'
+    )
+      throw Error('No matching interrupted operation.');
+    const c = new AbortController(),
+      stale = () =>
+        j.status !== 'waiting' ||
+        q.suspended ||
+        q.running(j) ||
+        j.status === 'cancelled' ||
+        q.jobs.get(id) !== j ||
+        j.steps[step] !== s ||
+        s.status !== 'uncertain' ||
+        q.get(id) !== j;
+    const key = this.settings.discordKey;
+    const allowed = () =>
+      !!key && key === this.settings.discordKey && this.settings.cloud && this.settings.messaging && !stale();
+    const result =
+      s.intent.family === 'discord'
+        ? await this.discord.lookup(s.intent, c.signal, allowed)
+        : await require('./recovery').reconcile(s.intent, {
+            ...this.context(c.signal),
+            signal: c.signal,
+            settings: this.settings,
+            blocked: stale,
+          });
+    if (!result || stale()) throw Error('The original state could not be confirmed. Nothing was repeated.');
+    if (result.receipt) s.receipt = result.receipt;
+    s.status = 'completed';
+    s.output = result;
+    s.evidence = result.evidence;
+    delete s.error;
+    delete s.diagnosis;
+    j.status = 'queued';
+    if (q.save(j) === false) {
+      j.status = 'paused';
+      throw Error('Checkpoint unavailable. Work is paused.');
+    }
+    q.pump();
+    return this.snapshot(true);
   }
   model(j, s, c) {
     const m = Object.create(this.models);
@@ -490,8 +529,11 @@ class Agent {
     const browser = session?.browser || this.browser;
     const ctx = {
       ...this.context(signal),
-      queued:true,ledger:this.queue.store?.ledger,
-      intent:plan=>{if(!plan.readonly)s.intent=plan},
+      queued: true,
+      ledger: this.queue.store?.ledger,
+      intent: (plan) => {
+        if (!plan.readonly) s.intent = plan;
+      },
       signal,
       settings: p,
       library,
@@ -534,7 +576,11 @@ class Agent {
         return this.browser.channel(d.channel === 'edge' ? 'msedge' : 'chrome', signal);
       const opened = await this.windows.launch(owner, d.channel, signal);
       if (opened?.page?.isClosed()) throw wait('The new browser tab closed.');
-      return { verified: !!opened?.page || undefined, evidence:opened?.page?'managed page handle':undefined,text: s.title + ' · ready.' };
+      return {
+        verified: !!opened?.page || undefined,
+        evidence: opened?.page ? 'managed page handle' : undefined,
+        text: s.title + ' · ready.',
+      };
     }
     if (s.tool === 'cleanup') return this.windows.close(j, signal);
     if (s.tool === 'download') {
@@ -777,28 +823,7 @@ class Agent {
         target.run = async (...args) => {
           const activeBrowser = item.scope === 'browser' && session;
           const before = activeBrowser && new Set(browser.context.pages());
-          if (
-            !require('./recovery').spec(item.scope,args[0]).readonly &&
-            !['read', 'list', 'search', 'time', 'date', 'calculate', 'convert', 'weather'].includes(
-              args[0]?.kind,
-            ) &&
-            ![
-              'read',
-              'list',
-              'controls',
-              'fields',
-              'tables',
-              'apps',
-              'windows',
-              'inspectApp',
-              'folderItems',
-              'outline',
-              'selection',
-              'wait',
-              'status',
-            ].includes(args[0]?.op)
-          )
-            commit();
+          if (!require('./recovery').spec(item.scope, args[0]).readonly) commit();
           const result = await original.run(...args);
           if (activeBrowser && result.verified !== false) {
             const page = await browser.currentTab(browser.context.pages());

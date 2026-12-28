@@ -304,7 +304,11 @@ function pageLens() {
     if (r.mode === 'scroll') {
       const before = scrollY;
       scrollBy({ top: innerHeight * (r.direction === 'up' ? -0.8 : 0.8), behavior: 'instant' });
-      return { verified: scrollY !== before,evidence:'scroll position', text: 'Scrolled ' + r.direction + '.' };
+      return {
+        verified: scrollY !== before,
+        evidence: 'scroll position',
+        text: 'Scrolled ' + r.direction + '.',
+      };
     }
     return failure('Unsupported page command.');
   };

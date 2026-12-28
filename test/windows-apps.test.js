@@ -54,7 +54,7 @@ test('app controls and launches require live target inspection and recheck deskt
   desktop.invoke = async (a) => {
     if (a.inspect) return { app: 'Fixture', window: 12 };
     dispatched++;
-    return { verified: true, text: 'ok' };
+    return { verified: true,evidence:'fixture app state', text: 'ok' };
   };
   for (const q of ['open app Telegram', 'switch to Photos', 'select tab Home']) {
     const item = plan(q);

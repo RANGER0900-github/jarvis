@@ -78,7 +78,7 @@ async function reconcile(plan,ctx){
  let proof;
  if(plan.name==='setBrightness'&&Number.isInteger(plan.expected)&&plan.display){
   const r=await desktop.invoke({op:'setting',task:'brightness'},signal);
-  if(r.verified&&r.level===plan.expected&&sha(r.display)===plan.display)proof='current brightness on the same display';
+  if(r.verified&&r.display&&r.level===plan.expected&&sha(r.display)===plan.display)proof='current brightness on the same display';
  }else if(plan.name==='volume'&&plan.endpoint&&Number.isInteger(plan.expected)){
   const r=await desktop.invoke({op:'volume',mode:'get'},signal);
   if(r.verified&&r.endpoint&&sha(r.endpoint)===plan.endpoint&&Math.abs(r.level-plan.expected)<=2)proof='default audio endpoint and volume';
@@ -130,7 +130,7 @@ async function perform(item,a,ctx){
  const {signal,settings}=ctx,plan=spec(item.scope,a),started=Date.now();
  const check=()=>{
   signal.throwIfAborted();
-  if(ctx.blocked?.()||(['desktop','browser'].includes(item.scope)&&!settings[item.scope]))throw Error('Control disabled.');
+  if(settings.project!==entry.project||ctx.blocked?.()||(['desktop','browser'].includes(item.scope)&&!settings[item.scope]))throw Error('Control disabled.');
   if((a.file||a.op==='folderItems')&&settings.files===false)throw Error('File access disabled.');
  };
  const ledger=ctx.workspace?.private?null:ctx.ledger;
@@ -144,6 +144,11 @@ async function perform(item,a,ctx){
   const bound=await observe(plan,ctx);check();
   if(bound)a={...a,expectedTarget:bound};
  }
+ if(ctx.undo){
+ const u=ctx.undo;
+ if(plan.name!==u.name||plan.family!==u.family||plan.expected!==u.before||plan.before!==u.expected||!(u.endpoint||u.display)||plan.endpoint!==u.endpoint||plan.display!==u.display)throw Error('The device or level changed. Undo stopped.');
+ }
+ if(!ledger&&!plan.readonly&&ctx.requireJournal&&!ctx.workspace?.private)throw Error('Secure checkpoint unavailable. No change was dispatched.');
  if(durable)try{ledger.put(entry)}catch{throw Error('Secure checkpoint unavailable. No change was dispatched.')}
  ctx.intent?.(plan);
  let result;
@@ -155,16 +160,17 @@ async function perform(item,a,ctx){
     check();
     break;
    }catch(e){
-    if(!plan.readonly||!retryable(e,{},n,Date.now()-started)||settings.recovery===false||signal.aborted)throw e;
+    if(ctx.queued||!plan.readonly||!retryable(e,{},n,Date.now()-started)||settings.recovery===false||signal.aborted)throw e;
     ctx.stage?.('Retrying a read · '+(n+1)+' of 3');
     await delay(500*2**(n-1),undefined,{signal});
    }
   }
+  if(['desktop','browser'].includes(item.scope)&&(!result?.text||result.uncertain||['failed','cancelled','partial','needs_user'].includes(result.status)))throw Object.assign(Error(result?.text||'Missing destination readback.'),{uncertain:true});
   if(!result?.text||result.failed||result.uncertain||result.verified===false||(item.scope==='browser'&&result.verified!==true)){
     if(durable&&!result?.uncertain)ledger.remove(entry.id);
     return result;
   }
-  if(item.scope==='desktop'&&ctx.desktop.nativeVerification&&!result.evidence&&!result.status)throw Object.assign(Error('No state evidence. Check the Windows target.'),{uncertain:true});
+  if(['desktop','browser'].includes(item.scope)&&result.verified===true&&record(result)==='unverified')throw Object.assign(Error('No state evidence. Check the destination.'),{uncertain:true});
   if(durable)ledger.remove(entry.id);
   learn(plan.method,true);
   if(plan.before!==undefined&&plan.before!==plan.expected)ctx.rememberUndo?.(plan);

@@ -470,14 +470,16 @@ async function run(desktop, a, signal) {
   return { ...result, private: true, status: result.status || 'completed' };
 }
 class ScanMonitor {
-  constructor(dir, read, allowed, notify, persist = () => true) {
+  constructor(dir, read, allowed, notify, persist = () => true,vault) {
     this.file = path.join(dir, 'scan-watch.json');
     this.read = read;
     this.allowed = allowed;
     this.notify = notify;
     this.persist = persist;
     try {
-      const { id, since } = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      this.vault=vault;
+      const saved=JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const {id,since}=saved.sealed?JSON.parse(vault.open(saved.sealed)):saved;
       if (persist() && /^[a-f0-9-]{36}$/i.test(id) && Number.isFinite(since)) this.track(id, since);
     } catch {}
   }
@@ -486,7 +488,8 @@ class ScanMonitor {
     this.since = since;
     if (this.persist())
       try {
-        fs.writeFileSync(this.file, JSON.stringify({ id, since }));
+        const state=JSON.stringify({id,since});
+        fs.writeFileSync(this.file, this.vault?JSON.stringify({sealed:this.vault.seal(state)}):state);
       } catch {}
     clearInterval(this.timer);
     this.timer = setInterval(() => void this.poll(), 30000);
@@ -501,7 +504,7 @@ class ScanMonitor {
       if (!this.allowed() || id !== this.id) return;
       if (r.scanId === id && r.verified && ['completed', 'cancelled', 'failed'].includes(r.status)) {
         this.stop();
-        this.notify({ title: 'Windows Security', text: r.text, private: true });
+        this.notify({ title: 'Windows Security', text:r.text, private:true },r);
       } else if (Date.now() - this.since > 48 * 3600000) {
         this.stop();
         this.notify({ title: 'Windows Security', text: 'Scan outcome unavailable. Check Windows Security.' });
