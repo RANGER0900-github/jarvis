@@ -275,7 +275,11 @@ class Scheduler {
     }
   }
   resolveScan(result) {
-    if (!result?.scanId || !result.verified || !['completed', 'failed', 'cancelled'].includes(result.status))
+    const expired = result?.status === 'expired';
+    if (
+      !result?.scanId ||
+      (!expired && (!result.verified || !['completed', 'failed', 'cancelled'].includes(result.status)))
+    )
       return;
     for (const j of this.jobs.values()) {
       if (j.status === 'cancelled') continue;
@@ -287,10 +291,11 @@ class Scheduler {
       s.output = { ...result, private: true };
       if (result.status === 'completed') s.evidence = 'matching Defender completion event';
       else {
-        s.status = 'failed';
+        s.status = expired ? 'uncertain' : 'failed';
         s.error = result.text;
-        if (j.status === 'completed') j.status = 'failed';
+        if (j.status === 'completed') j.status = expired ? 'waiting' : 'failed';
       }
+      j.outcome = require('./evidence').outcome(j);
       if (this.save(j) === false) j.status = 'paused';
     }
     this.pump();

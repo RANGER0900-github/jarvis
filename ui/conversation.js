@@ -165,7 +165,7 @@
           (x) =>
             x.status === 'uncertain' &&
             x.intent &&
-            (x.intent.target || x.intent.endpoint || x.intent.display),
+            (x.intent.target || x.intent.endpoint || x.intent.display || x.intent.family === 'discord'),
         );
         if (pendingCheck) html += btn('recheck', 'Check again', 'data-step="' + pendingCheck.id + '"');
       } else {

@@ -160,6 +160,16 @@ test('only matching terminal Defender events resolve a running scan', () => {
   assert.equal(outcome(j), 'running');
   finish('abc');
   assert.equal(outcome(j), 'verified');
+  assert.equal(j.outcome, 'verified');
+  const pending = {
+    status: 'completed',
+    steps: [{ status: 'completed', output: { scanId: 'def', status: 'running' } }],
+  };
+  q.jobs.set(2, pending);
+  Scheduler.prototype.resolveScan.call(q, { scanId: 'def', status: 'expired', text: 'Check scan manually.' });
+  assert.equal(pending.status, 'waiting');
+  assert.equal(pending.outcome, 'uncertain');
+  assert.equal(j.outcome, 'verified');
 });
 test('reopen generated Office containers and reject damaged or unrelated documents', async () => {
   const { slides, workbook } = require('../src/office');

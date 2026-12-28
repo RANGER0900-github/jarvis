@@ -527,7 +527,8 @@ class ScanMonitor {
         this.notify({ title: 'Windows Security', text: r.text, private: true }, r);
       } else if (Date.now() - this.since > 48 * 3600000) {
         this.stop();
-        this.notify({ title: 'Windows Security', text: 'Scan outcome unavailable. Check Windows Security.' });
+        const text = 'Scan outcome unavailable. Check Windows Security.';
+        this.notify({ title: 'Windows Security', text }, { scanId: id, status: 'expired', text });
       }
     } catch {
     } finally {
