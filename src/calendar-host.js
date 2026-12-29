@@ -28,7 +28,7 @@ function service(context) {
     c.atomic(() => {
       for (const e of entries) {
         const uid = 'reminder:' + e.id;
-        if ([...c.events.values()].some((v) => v.uid === uid)) continue;
+        if (c.keys.has(uid)) continue;
         const d = D.fromMillis(e.dueAt);
         c.save({
           uid,
@@ -166,6 +166,15 @@ function service(context) {
       show({ drafts });
       return proof('Review ' + drafts.length + ' proposed events. No events saved yet.');
     }
+    if (a.op === 'next') {
+      mirror();
+      const e = c
+        .list(D.local().toISODate(), D.local().plus({ years: 2 }).toISODate())
+        .find((x) => !x.done && x.finish > Date.now());
+      if (!e) return proof('No upcoming activities in the next two years.');
+      show({ day: e.occurrence, id: e.id });
+      return proof(e.title + ' · ' + e.occurrence + ' · ' + (e.time || 'All day'));
+    }
     if (a.target) {
       const today = D.local().toISODate();
       const candidates = c
@@ -234,12 +243,15 @@ function service(context) {
     }
     if (a.op === 'snooze') {
       if (!alarm) throw Error('No recent calendar reminder.');
+      ctx.beforeWrite?.();
       c.snooze(alarm.id, alarm.occurrence, a.minutes);
       return proof('Snoozed for ' + a.minutes + ' minutes.');
     }
     if (a.op === 'undo') {
       if (!last) throw Error('No recent calendar change.');
-      await approve('Undo the last calendar change?', last.title);
+      const target = last;
+      await approve('Undo the last calendar change?', target.title);
+      if (target !== last) throw Error('A newer change was made. Choose the event again.');
       get();
       ctx.beforeWrite?.();
       c.undo(last.id, last.rev);
@@ -248,7 +260,19 @@ function service(context) {
       return proof('Calendar change undone.');
     }
     const v = a.event;
-    await approve('Add this to Calendar?', v.title + ' · ' + v.day + ' · ' + (v.time || 'All day'));
+    await approve(
+      'Add this to Calendar?',
+      [
+        v.title,
+        v.day,
+        v.time || 'All day',
+        v.location,
+        v.repeat !== 'none' ? v.repeat : '',
+        ...(v.links || []),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
     get();
     ctx.beforeWrite?.();
     const n = c.events.size,

@@ -730,6 +730,9 @@
   };
   async function open(args = {}) {
     focus = args.day || today();
+    filter = '';
+    category = '';
+    if (args.id) view = 'Month';
     shell();
     if (!root.open) root.showModal();
     await refresh(args.id);

@@ -33,7 +33,10 @@ test('calendar parser handles Roman Hindi, next year, recurring and explicit rem
 });
 test('sealed calendar, stale edit, rollback, undo, file dedup and alarm delivery across exit', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jcal-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => {
+    if (c?.db.isOpen) c.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
   const file = path.join(dir, 'calendar.sqlite');
   let c = open(t, file);
   const e = c.save(sample);
@@ -119,7 +122,6 @@ test('backup authentication, reminders, attachments and conflict-free availabili
 });
 test('calendar permission and private session protect scheduled changes', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jcal-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = {
     dataDir: dir,
     vault,
@@ -129,7 +131,10 @@ test('calendar permission and private session protect scheduled changes', async 
     showCalendar() {},
   };
   const api = require('../src/calendar-host').service(() => ctx);
-  t.after(api.close);
+  t.after(() => {
+    api.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
   const op = { op: 'create', event: sample };
   await assert.rejects(
     api.command(op, ctx, async () => {
@@ -168,4 +173,27 @@ test('offline collections persist independent versioned artifacts and tabs', asy
   assert.throws(() => lib.save(old, old.id, old.version), /changed/);
   assert.equal(lib.tabs(lib.active, { close: r.artifacts[1].id }).length, 2);
   assert.equal(lib.list().length, 3);
+});
+
+test('spoken venue and web links stay separate and tentative or cancelled plans never commit', () => {
+  const now = new Date(2026, 10, 1, 12);
+  const e = parse('January 3 marathon at Riverfront Park with website https://example.org/race', now).event;
+  assert.equal(e.title, 'marathon');
+  assert.equal(e.location, 'Riverfront Park');
+  assert.deepEqual(e.links, ['https://example.org/race']);
+  assert.equal(parse('My meeting tomorrow was cancelled', now), undefined);
+  assert.equal(parse('What is my next event?', now).op, 'next');
+  assert.equal(parse('Schedule a meeting on 3 January 2020', now).op, 'draft');
+});
+test('planning separates tasks by priority without changing a fixed appointment', (t) => {
+  const c = open(t);
+  const day = D.local().plus({ days: 2 }).toISODate();
+  const fixed = c.save({ title: 'Doctor', day, time: '08:00' });
+  for (const priority of ['Low', 'High']) c.save({ title: priority, task: true, day, priority });
+  const { result } = require('../src/calendar-tools').propose(c, D.fromISO(day));
+  assert.equal(result.length, 2);
+  assert.equal(result[0].title, 'High');
+  assert.equal(result[0].time, '09:00');
+  assert.equal(result[1].time, '10:00');
+  assert.equal(c.events.get(fixed.id).time, '08:00');
 });

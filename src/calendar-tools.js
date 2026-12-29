@@ -128,7 +128,29 @@ function free(c, day, minutes = 60) {
   return slots;
 }
 function parse(input, now = new Date()) {
-  const q = input.trim().replace(/[.!?]+$/, '');
+  const rawInput = input.trim().replace(/[.!?]+$/, '');
+  if (rawInput.length > 2000) return;
+  const links = rawInput.match(/https?:\/\/[^\s<>]+/gi) || [];
+  const q = rawInput
+    .replace(/(?:\s*(?:with (?:the )?(?:website|link)|website|link)\s*[:=]?\s*)?https?:\/\/[^\s<>]+/gi, ' ')
+    .trim();
+  if (
+    /^(?:what(?:'s| is) (?:my )?next (?:event|appointment|activity)|what(?:'s| is) next on my calendar|show (?:my )?next event|agla event kya hai)$/i.test(
+      q,
+    )
+  )
+    return { op: 'next' };
+  if (
+    /^(?:what(?:'s| is) (?:on )?my schedule|what do i have (?:today|tomorrow)|(?:aaj|kal) (?:ka )?(?:kya )?schedule(?: kya)?(?: hai)?)$/i.test(
+      q,
+    )
+  )
+    return {
+      op: 'show',
+      day: D.fromJSDate(now)
+        .plus({ days: /kal|tomorrow/i.test(q) ? 1 : 0 })
+        .toISODate(),
+    };
   if (/yaad dila|reminder|alarm|timer/i.test(q)) return;
   if (
     /^(?:(?:show|open|view|what's on|what is on|read)(?: my| the)? )?(?:calendar|schedule|agenda|aaj ka schedule)(?: (?:today|tomorrow|kholo))?$/i.test(
@@ -193,7 +215,9 @@ function parse(input, now = new Date()) {
     /^(?:remind me|set (?:a |an )?(?:timer|alarm|reminder)|search|research|open|what|when|how|build|write|play|tell me|if |maybe|might|don't|do not)\b/i.test(
       q,
     ) ||
-    /\b(?:and then|then|phir|maybe|might|possibly)\b/i.test(q)
+    /\b(?:and then|then|phir|maybe|might|possibly|tentative|cancelled|canceled|not going|not attending|postponed)\b/i.test(
+      q,
+    )
   )
     return;
   if (
@@ -237,7 +261,12 @@ function parse(input, now = new Date()) {
     .replace(/\b(?:ko|meri|mera|hai|kar do)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!explicit && !/^(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}|today|tomorrow|every|my |i have )/i.test(raw))
+  if (
+    !explicit &&
+    !/^(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b|today|tomorrow|every|my |i have )/i.test(
+      raw,
+    )
+  )
     return;
   if (
     !explicit &&
@@ -247,7 +276,7 @@ function parse(input, now = new Date()) {
   )
     return;
   if (/\b\d\d?\/\d\d?\b/.test(raw)) return { op: 'draft', title: q };
-  const repeat = /last friday/i.test(raw)
+  const repeat = /(?:every|monthly|month).*(?:last friday)|last friday.*(?:every|month)/i.test(raw)
     ? 'lastFriday'
     : /\b(?:every day|daily)\b/i.test(raw)
       ? 'daily'
@@ -274,11 +303,21 @@ function parse(input, now = new Date()) {
       : undefined;
   if (match.length > 1) return { op: 'draft', title: text };
   const { index, text: token, start, end } = match[0];
-  const title = (text.slice(0, index) + ' ' + text.slice(index + token.length))
+  let title = (text.slice(0, index) + ' ' + text.slice(index + token.length))
     .trim()
     .replace(/^(?:on|at|for|,|:)\s*|\s+(?:on|at|for)$/gi, '')
     .trim();
+  title = title.replace(/\s+/g, ' ').replace(/^my /i, '');
+  const venue = title.match(/\s+(?:at|venue:|location:)\s+(.+)$/i);
+  if (venue) title = title.slice(0, venue.index);
   const d = D.fromJSDate(start.date());
+  if (
+    (repeat === 'none' &&
+      (d.toISODate() < D.fromJSDate(now).toISODate() || (start.isCertain('hour') && +d < +now))) ||
+    start.isCertain('timezoneOffset')
+  )
+    return { op: 'draft', title };
+
   if (
     !title ||
     (!start.isCertain('day') && !start.isCertain('weekday') && repeat === 'none') ||
@@ -291,6 +330,8 @@ function parse(input, now = new Date()) {
   const time = start.isCertain('hour') ? d.toFormat('HH:mm') : '';
   const v = {
     title,
+    links,
+    location: venue?.[1] || '',
     day: d.toISODate(),
     time,
     repeat,
