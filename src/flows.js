@@ -232,6 +232,7 @@ function params(q, old = { monthly: 5000, years: 10, rate: 12, step: 0 }) {
   return p;
 }
 function contextual(item, q, ctx) {
+  if (['calendar', 'collection'].includes(item.scope)) return item;
   const lib = ctx.library;
   if (
     /^(?:stop listening|stop speaking|cancel|new chat|forget this conversation|mute microphone|stop|bas karo)$/i.test(
@@ -394,6 +395,7 @@ const result = (a, ctx, extra = '') => ({
     .join('\n'),
   private: true,
   artifactId: a.id,
+  version: a.version,
 });
 async function study(q, ctx, approve, deep, compare = false) {
   const sources = await require('./research').research(q, ctx, {

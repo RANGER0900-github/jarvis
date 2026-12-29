@@ -172,6 +172,7 @@ class Studio {
     signal.throwIfAborted();
     if (!this.win) return;
     this.win.webContents.send('message', 'artifact', {
+      tabs: this.lib.tabs(a),
       artifact: { ...a, reduce: !this.settings.motion },
       versions: this.versions(),
       project: this.lib.workspace.active,
@@ -300,6 +301,45 @@ class Studio {
         return;
       }
       if (!a || !match) throw Error('Reopen the latest version.');
+      if (['switch', 'split', 'tabs', 'rename', 'collectionExport'].includes(op)) {
+        enabled(s, 'projectTools');
+        if (this.busy()) throw Error('Finish the current request first.');
+        if (op === 'switch') return this.show(l.select(arg.target));
+        if (op === 'tabs') return l.tabs(a, arg.change);
+        if (op === 'rename') {
+          const title = String(arg.title).trim().slice(0, 160);
+          if (!title) throw Error('Choose a title.');
+          return this.show(l.save({ ...a, title }, a.id, a.version));
+        }
+        if (op === 'collectionExport') {
+          enabled(s, 'files');
+          const zip = new (require('jszip'))(),
+            project = l.workspace.active;
+          for (const t of l.tabs(a).filter((t) => !a.group || a.group === t.group)) {
+            const x = l.data(t.id).at(-1);
+            zip.file(
+              t.title.replace(/[^a-z0-9 -]/gi, '_').slice(0, 70) + '-' + t.id.slice(0, 8) + '.html',
+              exportHTML(x),
+            );
+          }
+          const bytes = await zip.generateAsync({ type: 'nodebuffer' });
+          await require('jszip').loadAsync(bytes, { checkCRC32: true });
+          enabled(s, 'files');
+          enabled(s, 'projectTools');
+          if (project !== l.workspace.active || l.active !== a) throw Error('Project changed.');
+          return l.export('Collection', 'zip', bytes);
+        }
+        const x = l.data(arg.target).at(-1);
+        if (!x) throw Error('Reopen this artifact.');
+        return {
+          title: x.title,
+          version: x.version,
+          body: x.body,
+          table: x.table?.slice(0, 200),
+          params: x.params,
+          kind: x.kind,
+        };
+      }
       if (!['compare', 'restore', 'export', 'edit', 'refresh', 'adjust', 'folder', 'link'].includes(op))
         throw Error('Unsupported artifact action.');
     }

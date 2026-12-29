@@ -16,6 +16,8 @@
   const labels = {
     browser: 'Browser control',
     desktop: 'Windows control & screen',
+    calendar: 'Calendar access',
+    calendarAlerts: 'Calendar notifications',
     projectTools: 'Projects, files & artifacts',
     research: 'Public web research',
     media: 'Media analysis & downloads',

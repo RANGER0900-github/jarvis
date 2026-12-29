@@ -190,24 +190,25 @@ function compile(q, rows, p) {
     } else if (kind === 'command') {
       const item = require('./router').plan(quote, 'offline', p.language);
       if (
-        !['utility', 'browser', 'desktop'].includes(item.scope) ||
-        ![
-          'time',
-          'date',
-          'convert',
-          'calculate',
-          'timer',
-          'youtube',
-          'open',
-          'launch',
-          'volume',
-          'weather',
-          'list',
-          'read',
-          'controls',
-          'fields',
-          'tables',
-        ].includes(item.action?.op || item.action?.kind) ||
+        (!(item.scope === 'calendar' && ['show', 'free', 'create', 'relative'].includes(item.action?.op)) &&
+          (!['utility', 'browser', 'desktop'].includes(item.scope) ||
+            ![
+              'time',
+              'date',
+              'convert',
+              'calculate',
+              'timer',
+              'youtube',
+              'open',
+              'launch',
+              'volume',
+              'weather',
+              'list',
+              'read',
+              'controls',
+              'fields',
+              'tables',
+            ].includes(item.action?.op || item.action?.kind))) ||
         fmt
       )
         throw problem('This command needs a separate explicit request.');

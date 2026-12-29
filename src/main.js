@@ -94,6 +94,8 @@ const { Studio } = require('./studio');
 const { contextual } = require('./flows');
 Object.assign(defaults, {
   access: 'ask',
+  calendar: true,
+  calendarAlerts: true,
   projectTools: true,
   cloud: true,
   research: true,
@@ -603,7 +605,7 @@ function render(next) {
   send(studio?.win, 'view', panelView());
   if (view.phase !== 'idle')
     showOverlay(
-      view.invitation || view.quick
+      view.invitation || view.quick || view.calendarId
         ? 224
         : view.large
           ? 790
@@ -791,7 +793,7 @@ function finish(error = false) {
   followPending = false;
   ticker = setTimeout(
     idle,
-    view.invitation || view.quick
+    view.invitation || view.quick || view.calendarId
       ? 20000
       : settings.speaks && !error
         ? 2400
@@ -862,6 +864,8 @@ function present({
   silent = false,
   invitation,
   quick,
+  calendarId,
+  calendarDay,
   projects,
 }) {
   if (!invitation) offer = null;
@@ -889,7 +893,19 @@ function present({
     : lines;
   const script = sentences.join(' ');
   text = text.replace(/<(?:laugh|sigh|short pause)>/gi, ' ');
-  const entry = { title, query, text, detail, failed, time: Date.now(), invitation, quick, projectChoice };
+  const entry = {
+    title,
+    query,
+    text,
+    detail,
+    failed,
+    time: Date.now(),
+    invitation,
+    quick,
+    projectChoice,
+    calendarId,
+    calendarDay,
+  };
   if (!preview && !noHistory && !invitation && !workspace?.private) history.unshift(entry);
   history.length = Math.min(history.length, 50);
   sync();
@@ -1582,6 +1598,7 @@ function privacy(value) {
   patterns?.reset();
   const m = memory();
   desktop.recentDevice = null;
+  if (value) send(main, 'closeCalendar');
   workspace.private = value;
   lastUndo = null;
   lastDiagnosis = null;
@@ -1674,6 +1691,7 @@ function startJobs() {
     done: jobDone,
     blocked: () => exiting || locked || !settings.setup || !!current,
     context: (signal) => ({
+      calendar,
       verifyCrop,
       signal,
       utility,
@@ -2021,9 +2039,10 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         return;
       }
       const multiple =
-        require('./autonomy').wants(query, settings) ||
-        require('./planner').isMulti(query) ||
-        (!webCommand && !require('./windows-settings').parse(query) && !!mcp?.match(query));
+        !require('./collection').parse(query) &&
+        (require('./autonomy').wants(query, settings) ||
+          require('./planner').isMulti(query) ||
+          (!webCommand && !require('./windows-settings').parse(query) && !!mcp?.match(query)));
       const familiar =
         multiple && require('./tasks').sequence(query, settings.language)?.scope === 'sequence';
       if (!editing && (current || agent.queue.busy || (multiple && !familiar))) {
@@ -2077,6 +2096,9 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       : intent
         ? { scope: 'continuity', title: 'Project memory' }
         : contextual(plan(query, settings.provider, settings.language), query, { library, browser });
+    if (item.scope === 'calendar' && item.action.op === 'extract' && workspace?.private)
+      throw Error('Exit private mode to extract calendar events.');
+    if (editing && item.scope === 'calendar') throw Error('Use Assistant for calendar requests.');
     if (editing && item.scope === 'model' && library?.active)
       item = { scope: 'studio', op: 'edit', title: 'Revising your artifact', query };
     if (undo) {
@@ -2134,6 +2156,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
             },
           })
         : await execute(item, {
+            calendar,
             undo,
             requireJournal: !!agent,
             ledger: agent?.queue.store?.ledger,
@@ -2253,6 +2276,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
       query,
       text: result.text,
       noHistory:
+        item.scope === 'calendar' ||
         !!intent ||
         (item.scope === 'browser' && item.action?.kind === 'web' && !!result.private) ||
         (item.scope === 'workspace' && item.action?.op === 'remember'),
@@ -2285,8 +2309,31 @@ function logTask(task, outcome) {
 function drain() {
   if (!settings.setup || exiting || !pending.length || locked || view.phase !== 'idle' || current) return;
   shouldOverlay = true;
-  present(pending.shift());
+  const item = pending.shift();
+  if (item.calendarId && (!settings.calendar || !settings.calendarAlerts || workspace?.private))
+    return drain();
+  present(item);
 }
+const calendar = require('./calendar-host').service(() => ({
+  ready: !!settings.setup && !locked && !exiting && !!utility,
+  settings,
+  workspace,
+  library,
+  utility,
+  dataDir,
+  vault,
+  browser,
+  studio,
+  busy: !!current || agent?.queue.busy,
+  showCalendar: (data) => {
+    openPanel();
+    send(main, 'calendar', data);
+  },
+  alert: alertUser,
+  warn: (message) => {
+    badge = message;
+  },
+}));
 function alertUser(item) {
   pending.push(item);
   if (!locked && view.phase !== 'idle' && Notification.isSupported())
@@ -2435,6 +2482,16 @@ async function handle(win, name, arg) {
     if (view.quick === q) cancel();
     return true;
   }
+  if (name === 'calendarAlert' && arg.id === view.calendarId && arg.id && !locked) {
+    if (arg.index === 0) {
+      openPanel();
+      send(main, 'calendar', { id: arg.id, day: view.calendarDay });
+    }
+    if (arg.index === 1)
+      await calendar.control({ op: 'snooze', id: arg.id, day: view.calendarDay, minutes: 10 });
+    cancel();
+    return;
+  }
   if (name === 'dashboard') return openPanel('home');
   if (name === 'dismissPanel' && view.phase === 'idle' && settings.setup && !locked)
     return updatePrefs({ miniPanel: false });
@@ -2546,6 +2603,9 @@ async function handle(win, name, arg) {
       save();
       sync();
       return;
+    case 'calendar':
+      if (win !== main.webContents) throw Error('Open the main Jarvis window.');
+      return calendar.control(arg);
     case 'studio':
       if (locked || !settings.setup || !studio) throw Error('Studio unavailable.');
       return studio.control(arg);
@@ -2979,6 +3039,7 @@ function init() {
     if (!settings.setup || !process.argv.includes('--background')) openPanel();
     dashboardReady = true;
     utility = new Utilities({ dataDir, onAlert: alertUser });
+    setInterval(calendar.tick, 1500).unref();
     if (windows)
       desktop.monitor = new (require('./windows-settings').ScanMonitor)(
         dataDir,
@@ -3006,6 +3067,7 @@ function init() {
   });
   hotkey = globalShortcut.register('Control+Shift+Space', arm);
   powerMonitor.on('lock-screen', () => {
+    send(main, 'closeCalendar');
     locked = true;
     lastUndo = null;
     lastDiagnosis = null;
@@ -3057,6 +3119,7 @@ app.on('before-quit', (e) => {
   tray?.destroy();
   tray = null;
   clearTimeout(nextAlert);
+  calendar.close();
   utility?.dispose();
   workspace?.memory?.semantic?.close();
   cancel();

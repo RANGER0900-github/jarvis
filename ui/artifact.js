@@ -335,6 +335,11 @@ function versions(items) {
 }
 function render(data) {
   a = data.artifact;
+  if (!standalone && data.tabs) {
+    $('otherDoc').hidden = true;
+    document.querySelector('main').classList.remove('divided');
+    drawTabs(data.tabs);
+  }
   mode = 'chart';
   chart?.dispose();
   chart = null;
@@ -541,4 +546,94 @@ if (standalone) {
       else $('close').click();
     }
   });
+}
+function drawTabs(tabs) {
+  const root = $('documentTabs');
+  root.hidden = false;
+  root.innerHTML =
+    tabs
+      .map(
+        (x) =>
+          '<button draggable="true" data-doc="' +
+          esc(x.id) +
+          '" aria-pressed="' +
+          (x.id === a.id) +
+          '">' +
+          (x.pinned ? '◆ ' : '') +
+          esc(x.title) +
+          '</button>',
+      )
+      .join('') +
+    '<button data-cmd="pin">Pin</button><button data-cmd="rename">Rename</button><button data-cmd="close">Close tab</button><button data-cmd="zip">Export ZIP</button>' +
+    (tabs.length > 1
+      ? '<select aria-label="Compare side by side" id="splitDoc"><option value="">Split view</option>' +
+        tabs
+          .filter((t) => t.id !== a.id)
+          .map((t) => '<option value="' + esc(t.id) + '">' + esc(t.title) + '</option>')
+          .join('') +
+        '</select>'
+      : '');
+  const update = async (change) => drawTabs(await send('tabs', { change }));
+  root.ondragstart = (e) => e.dataTransfer.setData('text/plain', e.target.dataset.doc);
+  root.ondragover = (e) => e.preventDefault();
+  root.ondrop = (e) => {
+    e.preventDefault();
+    update({ move: e.dataTransfer.getData('text/plain'), before: e.target.dataset.doc }).catch(error);
+  };
+  root.onclick = async (e) => {
+    try {
+      const { doc, cmd } = e.target.dataset;
+      if (busy || saving) return say('Wait for the current edit to finish.');
+      if (doc && doc !== a.id) await send('switch', { target: doc });
+      if (cmd === 'pin') await update({ pin: a.id });
+      if (cmd === 'zip') say('Saved ' + (await send('collectionExport')));
+      if (cmd === 'close') {
+        const rest = await send('tabs', { change: { close: a.id } });
+        if (rest.length) await send('switch', { target: rest.at(-1).id });
+        else await send('close');
+      }
+      if (cmd === 'rename') {
+        const input = document.createElement('input');
+        input.value = a.title;
+        input.maxLength = 160;
+        e.target.replaceWith(input);
+        input.select();
+        input.onkeydown = (ev) => {
+          if (ev.key === 'Enter') send('rename', { title: input.value }).catch(error);
+          if (ev.key === 'Escape') drawTabs(tabs);
+        };
+      }
+    } catch (e) {
+      error(e);
+    }
+  };
+  root.onchange = async (e) => {
+    const id = e.target.value,
+      box = $('otherDoc');
+    try {
+      const x = id && (await send('split', { target: id }));
+      box.hidden = !x;
+      document.querySelector('main').classList.toggle('divided', !!x);
+      if (x)
+        box.innerHTML =
+          '<small>REFERENCE · V' +
+          x.version +
+          '</small><h2>' +
+          esc(x.title) +
+          '</h2><p>' +
+          esc(
+            x.body ||
+              (x.params
+                ? JSON.stringify(x.params, null, 2)
+                : x.kind === 'app'
+                  ? 'Switch tabs for the interactive preview.'
+                  : ''),
+          ) +
+          '</p>' +
+          (x.table ? table(x.table) : '');
+      window.dispatchEvent(new Event('resize'));
+    } catch (e) {
+      error(e);
+    }
+  };
 }

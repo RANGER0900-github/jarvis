@@ -9,6 +9,8 @@ const permissions = [
   'browser',
   'desktop',
   'research',
+  'calendar',
+  'calendarAlerts',
   'projectTools',
   'media',
   'cloud',
@@ -205,10 +207,39 @@ class Library {
       .map((x) => {
         const versions = this.data(x.slice(0, -5)),
           a = versions.at(-1);
-        return a && { id: a.id, title: a.title, kind: a.kind, at: a.at, version: a.version };
+        return a && { id: a.id, title: a.title, kind: a.kind, group: a.group, at: a.at, version: a.version };
       })
       .filter(Boolean)
       .sort((a, b) => b.at - a.at);
+  }
+  tabs(active, change = {}) {
+    const file = this.file('open-tabs'),
+      state = read(file, { ids: [], pins: [] }),
+      items = this.list();
+    const index = new Map(items.map((x) => [x.id, x]));
+    const group =
+      active.group && !state.ids.includes(active.id)
+        ? items.filter((x) => x.group === active.group).map((x) => x.id)
+        : [];
+    const ids = new Set([...state.ids, ...group, active.id]);
+    if (change.close) ids.delete(change.close);
+    const pins = new Set(state.pins.filter((x) => ids.has(x)));
+    if (change.pin) {
+      if (pins.has(change.pin)) pins.delete(change.pin);
+      else pins.add(change.pin);
+    }
+    let order = [...ids].filter((x) => index.has(x));
+    if (change.move && ids.has(change.move) && ids.has(change.before) && change.before !== change.move) {
+      order = order.filter((x) => x !== change.move);
+      order.splice(order.indexOf(change.before), 0, change.move);
+    }
+    while (order.length > 20) {
+      const trim = order.find((x) => x !== active.id && !pins.has(x)) || order.find((x) => x !== active.id);
+      order.splice(order.indexOf(trim), 1);
+    }
+    order.sort((a, b) => Number(pins.has(b)) - Number(pins.has(a)));
+    if (!this.workspace.private) write(file, { ids: order, pins: [...pins] });
+    return order.map((id) => ({ ...index.get(id), pinned: pins.has(id) }));
   }
   select(id) {
     const a = this.data(id).at(-1);
@@ -222,7 +253,14 @@ class Library {
     const last = versions.at(-1);
     if (id && (!last || expected !== last.version))
       throw Error('This version changed. Reopen the current artifact.');
-    const a = { ...content, id: id || randomUUID(), at: Date.now(), version: (last?.version || 0) + 1 };
+    const a = {
+      group: last?.group,
+      event: last?.event,
+      ...content,
+      id: id || randomUUID(),
+      at: Date.now(),
+      version: (last?.version || 0) + 1,
+    };
     if (hasSecret(JSON.stringify(a))) throw Error('Remove credentials before saving an artifact.');
     if (Buffer.byteLength(JSON.stringify(a)) > 1800000)
       throw Error('Artifact exceeds the project size limit.');

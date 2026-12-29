@@ -595,8 +595,69 @@ form button {
     height: 100%;
   }
 }
-#comparison { background:#111726;color:var(--text);border:1px solid var(--line);border-radius:20px;padding:24px;width:min(840px,86vw);max-height:78vh }
-#comparison::backdrop {background:#030619b0;backdrop-filter:blur(5px)}
-#difference section {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
-#difference section div {padding:15px;border-radius:12px;background:#281d2a;white-space:pre-wrap;overflow-wrap:anywhere}
-#difference section div+div {background:#123232}
+#comparison {
+  background: #111726;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 24px;
+  width: min(840px, 86vw);
+  max-height: 78vh;
+}
+#comparison::backdrop {
+  background: #030619b0;
+  backdrop-filter: blur(5px);
+}
+#difference section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+#difference section div {
+  padding: 15px;
+  border-radius: 12px;
+  background: #281d2a;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#difference section div + div {
+  background: #123232;
+}
+#documentTabs {
+  display: flex;
+  flex: none;
+  gap: 5px;
+  padding: 7px 16px;
+  overflow: auto;
+  border-bottom: 1px solid #ffffff14;
+}
+#documentTabs button {
+  white-space: nowrap;
+  flex: none;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+#documentTabs [aria-pressed='true'] {
+  color: #99f3e1;
+  background: #20403e;
+}
+main.divided {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+main.divided > * {
+  min-width: 0;
+  overflow: auto;
+}
+#otherDoc {
+  grid-column: 2;
+  grid-row: 1;
+  white-space: pre-wrap;
+  border-left: 1px solid #ffffff24;
+  padding: 24px;
+  line-height: 1.65;
+}

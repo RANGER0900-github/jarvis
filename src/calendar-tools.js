@@ -1,0 +1,337 @@
+'use strict';
+const { DateTime: D } = require('luxon');
+const { zone, date } = require('./calendar');
+const rules = {
+  daily: 'DAILY',
+  weekdays: 'WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+  weekly: 'WEEKLY',
+  monthly: 'MONTHLY',
+  yearly: 'YEARLY',
+  lastFriday: 'MONTHLY;BYDAY=-1FR',
+};
+function ics(events) {
+  const I = require('ical.js'),
+    cal = new I.Component('vcalendar');
+  cal.addPropertyWithValue('version', '2.0');
+  cal.addPropertyWithValue('prodid', '-//Jarvis//Calendar 8//EN');
+  for (const e of events) {
+    const c = new I.Component('vevent');
+    cal.addSubcomponent(c);
+    const add = (k, v) => c.addPropertyWithValue(k, v);
+    add('uid', e.uid || e.id + '@jarvis.local');
+    add('summary', e.title);
+    add('description', [...new Set([...e.notes.split('\n'), ...e.links])].join('\n'));
+    add('location', e.location);
+    add('dtstamp', I.Time.fromJSDate(new Date(), true));
+    const start = date(e.day + 'T' + (e.time || '00:00'), e.zone);
+    function at(key, d) {
+      const p = add(key, I.Time.fromString(d.toFormat(e.time ? "yyyy-MM-dd'T'HH:mm:ss" : 'yyyy-MM-dd')));
+      if (e.time) p.setParameter('tzid', e.zone);
+    }
+    at('dtstart', start);
+    at('dtend', e.time ? start.plus({ minutes: e.duration }) : date(e.end, e.zone).plus({ days: 1 }));
+    if (e.repeat !== 'none')
+      add(
+        'rrule',
+        I.Recur.fromString(
+          'FREQ=' +
+            rules[e.repeat] +
+            ';INTERVAL=' +
+            e.interval +
+            (e.until
+              ? ';UNTIL=' + date(e.until, e.zone).endOf('day').toUTC().toFormat("yyyyMMdd'T'HHmmss'Z'")
+              : ''),
+        ),
+      );
+    for (const d of e.except) at('exdate', date(d + 'T' + (e.time || '00:00'), e.zone));
+    if (e.links.length) add('url', e.links[0]);
+  }
+  return cal.toString();
+}
+function parseICS(s) {
+  const I = require('ical.js'),
+    cal = new I.Component(I.parse(s)),
+    rows = cal.getAllSubcomponents('vevent');
+  if (!rows.length || rows.length > 500) throw Error('Import 1–500 events at a time.');
+  return rows.map((c) => {
+    const get = (k) => c.getFirstPropertyValue(k),
+      d = get('dtstart'),
+      end = get('dtend'),
+      rule = get('rrule');
+    const z =
+      c.getFirstProperty('dtstart')?.getParameter('tzid') || (d?.zone?.tzid === 'UTC' ? 'UTC' : zone());
+    if (
+      !d ||
+      !date(d.toString(), z).isValid ||
+      get('recurrence-id') ||
+      get('rdate') ||
+      rule?.count ||
+      get('status') === 'CANCELLED'
+    )
+      throw Error('Unsupported date, exception or recurrence. No changes made.');
+    const start = date(d.toString(), z),
+      stop = end && date(end.toString(), z);
+    const r =
+      rule &&
+      Object.entries(rules).find(
+        ([, x]) => x === rule.freq + (rule.parts.BYDAY ? ';BYDAY=' + rule.parts.BYDAY.join(',') : ''),
+      );
+    if (rule && (!r || Object.keys(rule.parts).some((k) => k !== 'BYDAY')))
+      throw Error('Unsupported recurrence.');
+    return {
+      title: get('summary'),
+      uid: get('uid'),
+      day: start.toISODate(),
+      time: d.isDate ? '' : start.toFormat('HH:mm'),
+      zone: z,
+      end: d.isDate && stop ? stop.minus({ days: 1 }).toISODate() : start.toISODate(),
+      duration:
+        !d.isDate && stop
+          ? Math.round(stop.diff(start, 'minutes').minutes)
+          : get('duration')?.toSeconds() / 60 || 60,
+      location: get('location'),
+      links: [
+        ...new Set(
+          [
+            get('url'),
+            ...String(get('description') || '')
+              .split('\n')
+              .filter((x) => /^https?:\/\//.test(x)),
+          ].filter(Boolean),
+        ),
+      ],
+      notes: get('description'),
+      repeat: r?.[0] || 'none',
+      interval: rule?.interval || 1,
+      until: rule?.until ? date(rule.until.toString(), z).toISODate() : '',
+      except: c
+        .getAllProperties('exdate')
+        .flatMap((p) => p.getValues().map((x) => x.toString().slice(0, 10))),
+    };
+  });
+}
+function free(c, day, minutes = 60) {
+  const t = date(day),
+    events = c.list(day, day).filter((e) => !e.done);
+  let start = t.set({ hour: 8 });
+  const slots = [];
+  for (; start.hour < 21 && start.day === t.day; start = start.plus({ minutes: 15 })) {
+    const end = start.plus({ minutes });
+    if (
+      +start < Date.now() ||
+      +end > +t.set({ hour: 21 }) ||
+      events.some((e) => +start < e.finish && +end > e.start)
+    )
+      continue;
+    slots.push(start.toFormat('HH:mm'));
+  }
+  return slots;
+}
+function parse(input, now = new Date()) {
+  const q = input.trim().replace(/[.!?]+$/, '');
+  if (/yaad dila|reminder|alarm|timer/i.test(q)) return;
+  if (
+    /^(?:(?:show|open|view|what's on|what is on|read)(?: my| the)? )?(?:calendar|schedule|agenda|aaj ka schedule)(?: (?:today|tomorrow|kholo))?$/i.test(
+      q,
+    )
+  )
+    return {
+      op: 'show',
+      day: D.fromJSDate(now)
+        .plus({ days: /tomorrow/i.test(q) ? 1 : 0 })
+        .toISODate(),
+    };
+  if (
+    /^(?:plan|schedule|organize) (?:my )?(?:pending |unfinished )?tasks (?:this week|for (?:this week|the next (?:7|seven) days))$/i.test(
+      q,
+    )
+  )
+    return { op: 'plan' };
+  if (
+    /^(?:add|import|scan|read) (?:this |my |the )?(?:poster|ticket|timetable|invitation|events from .+)(?: to (?:my )?calendar)?$/i.test(
+      q,
+    )
+  )
+    return { op: 'extract' };
+  const edit = q.match(
+    /^(?:move|shift|reschedule) (?:my |the )?(.+?) (?:by |to )?(\d+)\s*(minutes?|mins?|hours?|days?) (later|earlier|ahead|back)$/i,
+  );
+  if (edit)
+    return {
+      op: 'move',
+      target: edit[1],
+      minutes:
+        +edit[2] *
+        (/^day/i.test(edit[3]) ? 1440 : /^hour/i.test(edit[3]) ? 60 : 1) *
+        (/earlier|back/i.test(edit[4]) ? -1 : 1),
+    };
+  const change = q.match(
+    /^(cancel|complete|show|open) (?:my |the )?(?:next )?(?:calendar event|event|calendar task) (.+)$/i,
+  );
+  if (change) return { op: change[1].toLowerCase(), target: change[2] };
+  const remind = q.match(/^remind me (\d+) (minutes?|hours?|days?) before (?:the |my )?(.+)$/i);
+  if (remind)
+    return {
+      op: 'relative',
+      target: remind[3],
+      minutes: +remind[1] * (/^day/i.test(remind[2]) ? 1440 : /^hour/i.test(remind[2]) ? 60 : 1),
+    };
+  if (/^undo (?:last )?(?:event|calendar change)$/i.test(q)) return { op: 'undo' };
+  if (/^(?:snooze|remind me again in) (\d+) min(?:ute)?s?$/i.test(q))
+    return { op: 'snooze', minutes: +RegExp.$1 };
+  if (/^(?:find|show) (?:me )?(\d+|one|two) (hours?|minutes?) (?:free )?(today|tomorrow)/i.test(q)) {
+    const [, n, u, d] = q.match(/(\d+|one|two) (hours?|minutes?) (?:free )?(today|tomorrow)/i);
+    return {
+      op: 'free',
+      minutes: ({ one: 1, two: 2 }[n] || +n) * (/hour/i.test(u) ? 60 : 1),
+      day: D.fromJSDate(now)
+        .plus({ days: /tomorrow/i.test(d) ? 1 : 0 })
+        .toISODate(),
+    };
+  }
+  if (
+    /^(?:remind me|set (?:a |an )?(?:timer|alarm|reminder)|search|research|open|what|when|how|build|write|play|tell me|if |maybe|might|don't|do not)\b/i.test(
+      q,
+    ) ||
+    /\b(?:and then|then|phir|maybe|might|possibly)\b/i.test(q)
+  )
+    return;
+  if (
+    /^(?:add|create) (?:a |an )?(?:goal|reminder|timer|note|alarm|file|folder|project|contact|connection|skill|routine)\b/i.test(
+      q,
+    )
+  )
+    return;
+  if (/\b(?:and|aur)\s+(?:send|delete|email|book|open|schedule|cancel|add|make|play|create)\b/i.test(q))
+    return;
+  const explicit =
+    /^(?:schedule|add|book in calendar|create (?:an? )?(?:event|meeting|task)|calendar[: ])\b/i.test(q) ||
+    /\b(?:on|to|in) (?:my )?calendar\b/i.test(q);
+  const raw = q
+    .replace(
+      /\b(ek|do|teen|char|chaar|paanch|chhe|saat|aath|nau|das|gyarah|barah)(?=\s+baje)/gi,
+      (x) =>
+        ({
+          ek: 1,
+          do: 2,
+          teen: 3,
+          char: 4,
+          chaar: 4,
+          paanch: 5,
+          chhe: 6,
+          saat: 7,
+          aath: 8,
+          nau: 9,
+          das: 10,
+          gyarah: 11,
+          barah: 12,
+        })[x.toLowerCase()],
+    )
+    .replace(/\bkal\b/gi, 'tomorrow')
+    .replace(/\baaj\b/gi, 'today')
+    .replace(/\bhar\b/gi, 'every')
+    .replace(
+      /(subah|shaam|raat)\s*(\d+)(?::(\d+))?\s*baje/gi,
+      (_, a, h, m) => h + ':' + (m || '00') + (/subah/i.test(a) ? ' am' : ' pm'),
+    )
+    .replace(/\b(?:ko|meri|mera|hai|kar do)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!explicit && !/^(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}|today|tomorrow|every|my |i have )/i.test(raw))
+    return;
+  if (
+    !explicit &&
+    !/\b(?:marathon|gym|meeting|exam|appointment|class|birthday|flight|race|concert|wedding|match|interview|lunch|dinner|salary|practice|training|trip|deadline)\b/i.test(
+      raw,
+    )
+  )
+    return;
+  if (/\b\d\d?\/\d\d?\b/.test(raw)) return { op: 'draft', title: q };
+  const repeat = /last friday/i.test(raw)
+    ? 'lastFriday'
+    : /\b(?:every day|daily)\b/i.test(raw)
+      ? 'daily'
+      : /weekdays/i.test(raw)
+        ? 'weekdays'
+        : /yearly|birthday|every year/i.test(raw)
+          ? 'yearly'
+          : /monthly|every month/i.test(raw)
+            ? 'monthly'
+            : /\bevery\b|weekly/i.test(raw)
+              ? 'weekly'
+              : 'none';
+  const text = raw
+    .replace(
+      /^(?:schedule|add|book in calendar|create|calendar)\s+(?:(?:a|an)\s+)?(?:(?:event|task)\s+)?|^(?:i have a |my )|(?:on|to|in) (?:my )?calendar$|\b(?:every (?:day|month|year)|daily|weekly|yearly|monthly|every|weekdays)\b/gi,
+      ' ',
+    )
+    .trim();
+  const match = require('chrono-node').en.GB.parse(text, now, { forwardDate: true });
+  if (!match.length && repeat !== 'none' && text) return { op: 'draft', title: text, repeat };
+  if (!match.length)
+    return explicit && /\b(calendar|schedule|event|meeting)\b/i.test(q)
+      ? { op: 'draft', title: text }
+      : undefined;
+  if (match.length > 1) return { op: 'draft', title: text };
+  const { index, text: token, start, end } = match[0];
+  const title = (text.slice(0, index) + ' ' + text.slice(index + token.length))
+    .trim()
+    .replace(/^(?:on|at|for|,|:)\s*|\s+(?:on|at|for)$/gi, '')
+    .trim();
+  const d = D.fromJSDate(start.date());
+  if (
+    !title ||
+    (!start.isCertain('day') && !start.isCertain('weekday') && repeat === 'none') ||
+    (start.isCertain('hour') &&
+      !start.isCertain('meridiem') &&
+      start.get('hour') <= 12 &&
+      !token.includes(':'))
+  )
+    return { op: 'draft', title: title || text };
+  const time = start.isCertain('hour') ? d.toFormat('HH:mm') : '';
+  const v = {
+    title,
+    day: d.toISODate(),
+    time,
+    repeat,
+    task: /\btask\b/i.test(q),
+    duration: end && time ? Math.round((end.date() - start.date()) / 60000) : 60,
+    end: end && !time ? D.fromJSDate(end.date()).toISODate() : d.toISODate(),
+  };
+  if (repeat === 'lastFriday') {
+    let x = D.fromJSDate(now).endOf('month');
+    x = x.minus({ days: (x.weekday + 2) % 7 });
+    if (x.toISODate() < D.fromJSDate(now).toISODate()) {
+      x = x.plus({ months: 1 }).endOf('month');
+      x = x.minus({ days: (x.weekday + 2) % 7 });
+    }
+    v.end = v.day = x.toISODate();
+  }
+  return { op: 'create', event: v };
+}
+function propose(c, now = D.local()) {
+  const first = now.toISODate(),
+    end = now.plus({ days: 6 }).toISODate();
+  const scratch = Object.create(c);
+  scratch.events = new Map(c.events);
+  const priority = { High: 3, Normal: 2, Low: 1 };
+  const tasks = [...scratch.events.values()]
+    .filter((e) => !e.deleted && e.task && !e.done && !e.time && e.repeat === 'none' && e.day <= end)
+    .sort((a, b) => priority[b.priority] - priority[a.priority] || a.day.localeCompare(b.day));
+  const result = [];
+  for (const v of tasks) scratch.events.delete(v.id);
+  for (const v of tasks.slice(0, 50)) {
+    for (let i = 0; i <= 6; i++) {
+      const day = now.plus({ days: i }).toISODate();
+      if (day > v.day && v.day >= first) break;
+      const time = free(scratch, day, v.duration)[0];
+      if (!time) continue;
+      const x = { ...v, day, end: day, time, zone: zone() };
+      scratch.events.set(x.id, x);
+      result.push(x);
+      break;
+    }
+  }
+  return { result, remaining: tasks.length - result.length };
+}
+module.exports = { propose, ics, parseICS, free, parse };

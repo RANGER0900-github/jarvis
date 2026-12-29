@@ -83,6 +83,7 @@ function render(view) {
   else $('shot').removeAttribute('src');
   const invite = $('invite'),
     item =
+      (view.calendarId && { id: view.calendarId, labels: ['Open event', 'Snooze 10 min', 'Dismiss'] }) ||
       view.invitation ||
       (view.quick && {
         id: view.quick.questionId,
@@ -97,11 +98,13 @@ function render(view) {
         b.textContent = text;
         b.className = index ? 'secondary' : 'primary';
         b.onclick = () =>
-          (view.quick
-            ? view.quick.labels.length
-              ? call('quickAnswer', { questionId: item.id, index })
-              : call('dashboard')
-            : call('invitation', { id: item.id, index })
+          (view.calendarId
+            ? call('calendarAlert', { id: item.id, index })
+            : view.quick
+              ? view.quick.labels.length
+                ? call('quickAnswer', { questionId: item.id, index })
+                : call('dashboard')
+              : call('invitation', { id: item.id, index })
           ).catch(() => call('dashboard'));
         return b;
       }),

@@ -71,6 +71,10 @@ function plan(input, provider = 'offline', language = 'english') {
     .replace(/^(?:hey\s+)?jarvis[,\s]+/i, '')
     .trim();
   if (hasSecret(input)) return hint('This looks like a credential. Use the masked field in Connections.');
+  const cal = require('./calendar-tools').parse(input);
+  if (cal) return { scope: 'calendar', title: 'Calendar', action: cal };
+  const batch = require('./collection').parse(input);
+  if (batch) return { scope: 'collection', title: 'Creating artifacts', batch };
   const win = require('./windows-settings').parse(input);
   if (win && win.task !== 'page')
     return { scope: 'desktop', action: win, title: win.title, confirm: win.confirm };
@@ -195,6 +199,8 @@ async function execute(item, ctx) {
     if (!(await ctx.confirm(message, preview, image))) throw new Error('Cancelled.');
     check();
   };
+  if (item.scope === 'calendar') return ctx.calendar.command(item.action, ctx, approve);
+  if (item.scope === 'collection') return require('./collection').run(item.batch, ctx, approve);
   // Embedders without a Studio presenter can still answer comparative questions.
   if (item.scope === 'studio' && !ctx.library && item.op === 'compare')
     return askRouted(item.query, ctx, approve);

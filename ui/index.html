@@ -5,7 +5,7 @@
 <title>Jarvis</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css">
 <script defer src="orb.js"></script><link rel="stylesheet" href="setup.css"><script defer src="setup.js"></script><script defer src="app.js"></script><script defer src="projects.js"></script><script defer src="hub.js"></script><link rel="stylesheet" href="hub.css">
-<link rel="stylesheet" href="conversation.css"><script defer src="conversation.js"></script><link rel="stylesheet" href="mcp.css"><script defer src="mcp.js"></script><link rel="stylesheet" href="memory.css"><script defer src="memory.js"></script></head>
+<link rel="stylesheet" href="conversation.css"><script defer src="conversation.js"></script><link rel="stylesheet" href="mcp.css"><script defer src="mcp.js"></script><link rel="stylesheet" href="memory.css"><script defer src="memory.js"></script><link rel="stylesheet" href="calendar.css"><script defer src="calendar.js"></script></head>
 <body>
 <header>
   <div class="brand"><img src="/assets/jarvis.svg" width="32" alt="">Jarvis</div>
@@ -40,7 +40,7 @@
   </section>
   <section id="home" hidden>
     <div class="controls">
-      <div class="controlCluster"><button id="provider"><i data-i="Cpu"></i><span>On device</span><i data-i="ChevronDown"></i></button>
+      <div class="controlCluster"><button class="chip" id="openCalendar"><i data-i="CalendarDays"></i>Calendar</button><button id="provider"><i data-i="Cpu"></i><span>On device</span><i data-i="ChevronDown"></i></button>
       <button id="auto" class="chip" aria-pressed="false" title="Route requests between configured models"><i data-i="Sparkles"></i>Auto</button>
       <button class="chip" id="permissions"><i data-i="ShieldCheck"></i><span>Ask first</span></button>
       <div id="switcher" hidden></div></div>
