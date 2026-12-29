@@ -30,3 +30,5 @@ Use Node 24 and run npm ci, npm test, node test/calendar-benchmark.js and node t
 Try “Research public transit in Toronto and create a report and a guide” with research and an eligible chat provider enabled. The source document is saved first. Dependent drafts receive numbered excerpts and retain a link to the source revision. Check the linked pages for accuracy. A citation number check alone cannot establish that a statement is true.
 
 For the longer local storage tests run `node test/connected-storage-stress.js` and `node test/connected-storage-stress.js backup` separately. They use temporary projects, randomized file bytes and a simulated provider. No credentials are needed.
+
+To time month navigation, set both `JARVIS_ELECTRON_TEST=1` and `JARVIS_CALENDAR_BENCH=1`, then run `node --test test/calendar-electron.test.js`. This opt-in benchmark replaces that invocation's editing test. It seeds 100 weekly New York schedules in a disposable profile and records the time to the first populated calendar and 20 month changes. Use a quiet machine and record display and hardware settings alongside the results.

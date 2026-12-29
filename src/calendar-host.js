@@ -13,11 +13,19 @@ function service(context) {
     seen = '',
     retryAfter = 0;
   let worker,
+    workerUnavailable = false,
     seq = 0;
   const pending = new Map();
   function range(c, ...range) {
+    const fallback = () => structuredClone(c.compactRange(...range));
+    if (workerUnavailable) return fallback();
     if (!worker) {
-      worker = new (require('node:worker_threads').Worker)(path.join(__dirname, 'calendar-worker.js'));
+      try {
+        worker = new (require('node:worker_threads').Worker)(path.join(__dirname, 'calendar-worker.js'));
+      } catch {
+        workerUnavailable = true;
+        return fallback();
+      }
       c.changed = new Set(c.events.keys());
       worker.on('message', ({ id, rows, error }) => {
         const job = pending.get(id);
@@ -25,16 +33,25 @@ function service(context) {
         if (error) job?.reject(Error(error));
         else job?.resolve(rows);
       });
-      worker.on('error', (err) => {
-        for (const job of pending.values()) job.reject(err);
+      const offline = () => {
+        workerUnavailable = true;
+        for (const job of pending.values()) {
+          try {
+            job.resolve(job.fallback());
+          } catch (e) {
+            job.reject(e);
+          }
+        }
         pending.clear();
         worker = null;
-      });
+      };
+      worker.once('error', offline);
+      worker.once('exit', offline);
     }
     const changes = Array.from(c.changed, (key) => [key, c.events.get(key)]);
     const id = ++seq;
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, fallback });
       worker.postMessage({ id, changes, range });
       c.changed.clear();
     });
@@ -410,7 +427,7 @@ function service(context) {
     const e = c.events.get(a.id);
     if (a.op === 'list') {
       mirror();
-      const events = await range(c, a.from, a.to, a.query);
+      const { events, occurrences } = await range(c, a.from, a.to, a.query);
       check();
       for (const id of new Set(events.filter((e) => e.artifacts.length).map((e) => e.id)))
         sync(c.events.get(id));
@@ -424,8 +441,20 @@ function service(context) {
             ref.title = doc.title;
           }
         }
+      const index = new Map(events.map((e) => [e.id, e]));
+      const payload = a.compact
+        ? { events, occurrences }
+        : {
+            events: occurrences.map(([id, occurrence, through, start, finish]) => ({
+              ...index.get(id),
+              occurrence,
+              through,
+              start,
+              finish,
+            })),
+          };
       return {
-        events,
+        ...payload,
         trash: [...get().events.values()]
           .filter((x) => x.deleted && !x.legacy)
           .map(({ id, title, rev, day }) => ({ id, title, rev, day })),
@@ -668,6 +697,8 @@ function service(context) {
       get().acknowledge(ids);
     },
     close: () => {
+      for (const job of pending.values()) job.reject(Error('Calendar closed.'));
+      pending.clear();
       worker?.terminate();
       store?.close();
     },

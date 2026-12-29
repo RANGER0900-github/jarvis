@@ -9,7 +9,8 @@ parentPort.on('message', ({ id, changes, range }) => {
       if (event && !event.deleted) calendar.events.set(key, event);
       else calendar.events.delete(key);
     }
-    parentPort.postMessage({ id, rows: calendar.list(...range) });
+    // A series can span hundreds of rows with the same notes, links and files.
+    parentPort.postMessage({ id, rows: calendar.compactRange(...range) });
   } catch (e) {
     parentPort.postMessage({ id, error: e.message });
   }

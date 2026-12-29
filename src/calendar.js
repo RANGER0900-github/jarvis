@@ -149,12 +149,70 @@ function occurrence(e, day) {
     finish: +end,
   };
 }
+// Step through civil dates rather than elapsed hours. Resolve the wall time in
+// the event zone separately so a DST transition never moves a weekly meeting.
+function regular(e, from, to) {
+  const dayMs = 86400000;
+  const base = Date.parse(e.day);
+  const span = e.time ? Math.ceil(e.duration / 1440) + 1 : (Date.parse(e.end) - base) / dayMs;
+  const lower = Date.parse(from);
+  const last = Date.parse(e.until && e.until < to ? e.until : to);
+  const stride = dayMs * e.interval * (e.repeat === 'weekly' ? 7 : 1);
+  const rows = [];
+  const offset = e.time ? (+e.time.slice(0, 2) * 60 + +e.time.slice(3)) * 60000 : 0;
+  const utc = e.zone === 'UTC' || e.zone === 'Etc/UTC';
+  const cutoff = utc ? lower : +date(from, e.zone);
+  const excluded = new Set(e.except);
+  for (
+    let t = base + Math.max(0, Math.ceil((lower - span * dayMs - base) / stride)) * stride;
+    t <= last && rows.length < 10000;
+    t += stride
+  ) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (excluded.has(day)) continue;
+    let start = t + offset,
+      finish = start + (e.time ? e.duration * 60000 : (span + 1) * dayMs);
+    if (!utc) {
+      const wall = D.fromMillis(start, { zone: 'utc' }).setZone(e.zone, { keepLocalTime: true });
+      if (
+        !wall.isValid ||
+        wall.toISODate() !== day ||
+        (e.time && (wall.hour * 60 + wall.minute) * 60000 !== offset)
+      )
+        continue;
+      start = +wall;
+      finish = e.time
+        ? start + e.duration * 60000
+        : +D.fromMillis(finish, { zone: 'utc' }).setZone(e.zone, { keepLocalTime: true });
+    }
+    if (finish > cutoff)
+      rows.push({
+        ...e,
+        occurrence: day,
+        start,
+        finish,
+        through: utc
+          ? new Date(finish - 1).toISOString().slice(0, 10)
+          : D.fromMillis(finish - 1, { zone: e.zone }).toISODate(),
+      });
+  }
+  return rows;
+}
 function between(e, from, to) {
   if (e.day > to) return [];
   if (e.repeat === 'none')
     return e.end < from && (!e.time || +date(from, e.zone) >= occurrence(e, e.day).finish)
       ? []
       : [occurrence(e, e.day)];
+  if (
+    !e.count &&
+    !e.fold &&
+    !e.weekdays?.length &&
+    ['weekly', 'daily'].includes(e.repeat) &&
+    Number.isInteger(e.interval) &&
+    e.interval > 0
+  )
+    return regular(e, from, to);
   const a = date(e.day, e.zone),
     start = date(from, e.zone).minus({
       days: e.time ? Math.ceil(e.duration / 1440) : Math.round(date(e.end, e.zone).diff(a, 'days').days),
@@ -364,6 +422,7 @@ class Calendar {
   list(from, to, q = '') {
     if (!date(from).isValid || !date(to).isValid || to < from || date(to).diff(date(from), 'days').days > 740)
       throw Error('Choose a range up to two years.');
+    const expansions = new Map();
     const out = [],
       cutoff = date(from).minus({ days: 367 }).toISODate();
     for (const e of this.events.values()) {
@@ -384,12 +443,48 @@ class Calendar {
       const cache = this.cache.get(e.id);
       if (cache?.from === from && cache.to === to && cache.event === e) out.push(...cache.rows);
       else {
-        const rows = between(e, from, to);
+        const key =
+          e.repeat !== 'none' &&
+          JSON.stringify([
+            e.day,
+            e.end,
+            e.time,
+            e.zone,
+            e.fold,
+            e.duration,
+            e.repeat,
+            e.interval,
+            e.weekdays,
+            e.count,
+            e.until,
+            e.except,
+          ]);
+        let rows = key && expansions.get(key);
+        if (rows) {
+          rows = rows.map(({ occurrence, through, start, finish }) => ({
+            ...e,
+            occurrence,
+            through,
+            start,
+            finish,
+          }));
+        } else {
+          rows = between(e, from, to);
+          if (key) expansions.set(key, rows);
+        }
         if (e.repeat !== 'none') this.cache.set(e.id, { event: e, from, to, rows });
         out.push(...rows);
       }
     }
     return out.sort((a, b) => a.start - b.start);
+  }
+  compactRange(...range) {
+    const series = new Map();
+    const occurrences = this.list(...range).map((r) => {
+      if (!series.has(r.id)) series.set(r.id, this.events.get(r.id));
+      return [r.id, r.occurrence, r.through, r.start, r.finish];
+    });
+    return { events: [...series.values()], occurrences };
   }
   schedule(e, now = Date.now()) {
     if (e.deleted || e.done || !e.alerts.length || e.legacy) return;

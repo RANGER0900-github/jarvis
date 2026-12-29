@@ -74,6 +74,47 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
         .find((x) => x.webContents.getURL().endsWith('index.html'))
         .setSize(1250, 820),
     );
+    if (process.env.JARVIS_CALENDAR_BENCH === '1') {
+      console.log(
+        await main.evaluate(async () => {
+          const call = async (arg) => window.jarvis.call('calendar', arg);
+          const events = [];
+          for (let i = 0; i < 100; i++)
+            events.push({
+              day: new Date().getFullYear() - 1 + '-01-0' + ((i % 7) + 1),
+              title: 'Workshop ' + i,
+              zone: 'America/New_York',
+              time: String(8 + (i % 10)).padStart(2, '0') + ':00',
+              repeat: 'weekly',
+              alerts: [],
+            });
+          await call({ op: 'importRows', rows: events });
+          const wait = () => new Promise((r) => requestAnimationFrame(r));
+          const before = performance.now();
+          document.querySelector('#openCalendar').click();
+          while (!document.querySelector('.calCell .calEvent')) {
+            if (performance.now() - before > 12000) throw Error('Calendar did not open.');
+            await wait();
+          }
+          const cold = performance.now() - before;
+          let times = [];
+          for (let i = 0; i < 20; i++) {
+            const heading = document.querySelector('#calHeading').textContent;
+            const start = performance.now();
+            document.querySelector('[data-act=next]').click();
+            while (document.querySelector('#calHeading').textContent === heading) {
+              if (performance.now() - start > 6000) throw Error('Month navigation stalled.');
+              await wait();
+            }
+            times.push(Math.round(performance.now() - start));
+          }
+          const ordered = times.slice().sort((a, b) => a - b);
+          return { cold, times, p95: ordered[18] };
+        }),
+      );
+      assert.deepEqual(errors, []);
+      return;
+    }
     await ask('3rd January ko meri 10K marathon hai');
     try {
       await main.waitForSelector('#eventForm');

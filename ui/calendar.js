@@ -92,8 +92,20 @@
       from: shift(base, full ? -42 : -8),
       to: shift(month(base, full ? 12 : 1), full ? 42 : 14),
       query: filter,
+      compact: true,
     });
     if (id !== request || !root.open) return;
+    if (next.occurrences) {
+      const index = new Map(next.events.map((e) => [e.id, e]));
+      next.events = next.occurrences.map(([id, occurrence, through, start, finish]) => ({
+        ...index.get(id),
+        occurrence,
+        through,
+        start,
+        finish,
+      }));
+      delete next.occurrences;
+    }
     data = next;
     theme = data.theme;
     root.dataset.theme =

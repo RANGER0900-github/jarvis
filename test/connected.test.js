@@ -286,3 +286,36 @@ test('event notes and link changes do not remove a snoozed alarm', (t) => {
   c.save({ ...e, notes: 'Bring a pen' });
   assert.equal(c.poll(Date.now() + 61000, true).length, 1);
 });
+test('fast weekly and daily expansion agrees with counted expansion across zones, gaps and exceptions', () => {
+  for (const zone of ['UTC', 'Asia/Kolkata', 'America/New_York', 'Europe/Berlin', 'Australia/Lord_Howe']) {
+    for (const repeat of ['daily', 'weekly']) {
+      for (const time of ['', '02:30', '23:30']) {
+        const e = normalize({
+          title: 'Test',
+          zone,
+          repeat,
+          time,
+          day: '2031-03-01',
+          end: '2031-03-02',
+          duration: 130,
+          except: ['2031-03-15'],
+        });
+        const times = (x) =>
+          between(x, '2031-03-03', '2031-04-10').map(({ start, finish, through }) => [
+            start,
+            finish,
+            through,
+          ]);
+        assert.deepEqual(times(e), times({ ...e, count: 90 }), zone + ' ' + time);
+      }
+    }
+  }
+});
+test('sharing an expansion does not share event content', (t) => {
+  const { c } = fixture(t);
+  for (const title of ['First', 'Second']) c.save({ ...sample, title, repeat: 'weekly' });
+  const rows = c.list('2035-01-01', '2035-01-25');
+  assert.equal(rows.length, 8);
+  assert.equal(rows.filter((x) => x.title === 'First').length, 4);
+  assert.equal(rows.filter((x) => x.title === 'Second').length, 4);
+});
