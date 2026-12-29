@@ -866,6 +866,7 @@ function present({
   quick,
   calendarId,
   calendarDay,
+  deliveryId,
   projects,
 }) {
   if (!invitation) offer = null;
@@ -905,6 +906,7 @@ function present({
     projectChoice,
     calendarId,
     calendarDay,
+    deliveryId,
   };
   if (!preview && !noHistory && !invitation && !workspace?.private) history.unshift(entry);
   history.length = Math.min(history.length, 50);
@@ -2039,6 +2041,7 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
         return;
       }
       const multiple =
+        !require('./calendar-tools').parse(query)?.prepare &&
         !require('./collection').parse(query) &&
         (require('./autonomy').wants(query, settings) ||
           require('./planner').isMulti(query) ||
@@ -2306,12 +2309,18 @@ function logTask(task, outcome) {
     badge = 'Local activity log unavailable.';
   }
 }
+let delivery;
 function drain() {
   if (!settings.setup || exiting || !pending.length || locked || view.phase !== 'idle' || current) return;
   shouldOverlay = true;
   const item = pending.shift();
   if (item.calendarId && (!settings.calendar || !settings.calendarAlerts || workspace?.private))
     return drain();
+  if (item.receipts) {
+    if (!calendar.current(item.receipts)) return drain();
+    item.deliveryId = randomUUID();
+    delivery = { id: item.deliveryId, receipts: item.receipts };
+  }
   present(item);
 }
 const calendar = require('./calendar-host').service(() => ({
@@ -2335,8 +2344,9 @@ const calendar = require('./calendar-host').service(() => ({
   },
 }));
 function alertUser(item) {
+  if (item.receipts && pending.some((p) => p.receipts?.some((id) => item.receipts.includes(id)))) return;
   pending.push(item);
-  if (!locked && view.phase !== 'idle' && Notification.isSupported())
+  if (!item.private && !locked && view.phase !== 'idle' && Notification.isSupported())
     new Notification({ title: 'Jarvis · ' + item.title, body: item.text }).show();
   drain();
 }
@@ -2481,6 +2491,19 @@ async function handle(win, name, arg) {
     await agent.control({ ...q, op: 'answer', index: arg.index, label: q.labels[arg.index], compact: true });
     if (view.quick === q) cancel();
     return true;
+  }
+  if (
+    win === overlay.webContents &&
+    name === 'calendarPresented' &&
+    delivery &&
+    arg === delivery.id &&
+    view.deliveryId === arg &&
+    !locked
+  ) {
+    if (settings.calendar && settings.calendarAlerts && !workspace?.private)
+      calendar.acknowledge(delivery.receipts);
+    delivery = null;
+    return;
   }
   if (name === 'calendarAlert' && arg.id === view.calendarId && arg.id && !locked) {
     if (arg.index === 0) {
@@ -2952,6 +2975,7 @@ function init() {
       }
     });
   if (workspace) {
+    Object.defineProperty(workspace, 'studioVault', { value: vault });
     library = models.library = new Library(workspace);
     library.vault = vault;
     studio = new Studio({

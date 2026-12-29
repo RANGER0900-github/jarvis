@@ -1,6 +1,7 @@
 'use strict';
 const { DateTime: D } = require('luxon');
 const { zone, date } = require('./calendar');
+const days = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 const rules = {
   daily: 'DAILY',
   weekdays: 'WEEKLY;BYDAY=MO,TU,WE,TH,FR',
@@ -36,6 +37,8 @@ function ics(events) {
         I.Recur.fromString(
           'FREQ=' +
             rules[e.repeat] +
+            (e.weekdays?.length ? ';BYDAY=' + e.weekdays.map((n) => days[n - 1]).join(',') : '') +
+            (e.count ? ';COUNT=' + e.count : '') +
             ';INTERVAL=' +
             e.interval +
             (e.until
@@ -44,6 +47,14 @@ function ics(events) {
         ),
       );
     for (const d of e.except) at('exdate', date(d + 'T' + (e.time || '00:00'), e.zone));
+    if (!e.alerts.length) add('x-jarvis-alerts', 'none');
+    for (const n of e.alerts) {
+      const alarm = new I.Component('valarm');
+      alarm.addPropertyWithValue('action', 'DISPLAY');
+      alarm.addPropertyWithValue('description', e.title);
+      alarm.addPropertyWithValue('trigger', I.Duration.fromSeconds((e.time ? 0 : 32400) - n * 60));
+      c.addSubcomponent(alarm);
+    }
     if (e.links.length) add('url', e.links[0]);
   }
   return cal.toString();
@@ -65,18 +76,38 @@ function parseICS(s) {
       !date(d.toString(), z).isValid ||
       get('recurrence-id') ||
       get('rdate') ||
-      rule?.count ||
       get('status') === 'CANCELLED'
     )
       throw Error('Unsupported date, exception or recurrence. No changes made.');
     const start = date(d.toString(), z),
       stop = end && date(end.toString(), z);
+    if (
+      rule?.until &&
+      !d.isDate &&
+      date(rule.until.toString(), z).toFormat('HH:mm') < start.toFormat('HH:mm')
+    )
+      throw Error('Repeat cutoff precedes the event time. Review the final date before importing.');
     const r =
       rule &&
       Object.entries(rules).find(
         ([, x]) => x === rule.freq + (rule.parts.BYDAY ? ';BYDAY=' + rule.parts.BYDAY.join(',') : ''),
       );
-    if (rule && (!r || Object.keys(rule.parts).some((k) => k !== 'BYDAY')))
+    const weekly = rule?.freq === 'WEEKLY' && rule.parts.BYDAY?.every((d) => days.includes(d));
+    const alarms = c.getAllSubcomponents('valarm');
+    const alerts = alarms.map((a) => {
+      const trigger = a.getFirstProperty('trigger'),
+        value = trigger?.getFirstValue();
+      if (
+        !value?.toSeconds ||
+        trigger.getParameter('related')?.toUpperCase() === 'END' ||
+        a.hasProperty('repeat')
+      )
+        throw Error('Unsupported reminder. No changes made.');
+      const n = ((d.isDate ? 32400 : 0) - value.toSeconds()) / 60;
+      if (n < 0 || !Number.isInteger(n)) throw Error('Unsupported reminder time.');
+      return n;
+    });
+    if (rule && ((!r && !weekly) || Object.keys(rule.parts).some((k) => k !== 'BYDAY')))
       throw Error('Unsupported recurrence.');
     return {
       title: get('summary'),
@@ -101,7 +132,10 @@ function parseICS(s) {
         ),
       ],
       notes: get('description'),
-      repeat: r?.[0] || 'none',
+      repeat: r?.[0] || (weekly ? 'weekly' : 'none'),
+      weekdays: weekly && !r ? rule.parts.BYDAY.map((d) => days.indexOf(d) + 1) : [],
+      count: rule?.count || 0,
+      alerts: alarms.length || get('x-jarvis-alerts') === 'none' ? alerts : undefined,
       interval: rule?.interval || 1,
       until: rule?.until ? date(rule.until.toString(), z).toISODate() : '',
       except: c
@@ -112,7 +146,9 @@ function parseICS(s) {
 }
 function free(c, day, minutes = 60) {
   const t = date(day),
-    events = c.list(day, day).filter((e) => !e.done);
+    events = c
+      .list(t.minus({ days: 2 }).toISODate(), t.plus({ days: 2 }).toISODate())
+      .filter((e) => !e.done && (e.time || (e.occurrence <= day && e.through >= day)));
   let start = t.set({ hour: 8 });
   const slots = [];
   for (; start.hour < 21 && start.day === t.day; start = start.plus({ minutes: 15 })) {
@@ -120,16 +156,44 @@ function free(c, day, minutes = 60) {
     if (
       +start < Date.now() ||
       +end > +t.set({ hour: 21 }) ||
-      events.some((e) => +start < e.finish && +end > e.start)
+      events.some((e) => !e.time || (+start < e.finish && +end > e.start))
     )
       continue;
     slots.push(start.toFormat('HH:mm'));
   }
   return slots;
 }
+// Chrono GB may interpret "January 10" as January 2010.
+function dayFirst(s) {
+  return s.replace(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+([0-3]?\d)(?:st|nd|rd|th)?\b/gi,
+    '$2 $1',
+  );
+}
 function parse(input, now = new Date()) {
   const rawInput = input.trim().replace(/[.!?]+$/, '');
   if (rawInput.length > 2000) return;
+  const divided = rawInput.match(
+    /^(.+?)(?:[,.!]\s*| (?:and|aur|then) )((?:make|prepare|create|build|write|generate) .+)$/i,
+  );
+  if (divided && !/\b(?:create|make|build|prepare|generate|write)\b/i.test(divided[1].slice(7))) {
+    const batch = require('./collection').parse(divided[2]);
+    if (batch?.length) {
+      const head = parse(divided[1], now);
+      if (head?.op === 'create' && !head.prepare) return { ...head, prepare: true, batch };
+      return;
+    }
+  }
+  const prepare = rawInput.match(
+    /^(?:prepare everything for|create (?:a |an )?(?:event |preparation )?kit for) (?:my |the )?([^,;.!?]+)$/i,
+  );
+  if (prepare && !/\b(?:and|then|aur|phir)\b/i.test(prepare[1])) return { op: 'prepare', target: prepare[1] };
+  const compound = rawInput.match(/^(.+?)(?:[,.!]\s*| and )prepare everything(?: for (?:it|this|that))?$/i);
+  if (compound && !/prepare everything/i.test(compound[1])) {
+    const first = parse(compound[1], now);
+    if (first?.op === 'create') return { ...first, prepare: true };
+    return;
+  }
   const links = rawInput.match(/https?:\/\/[^\s<>]+/gi) || [];
   const q = rawInput
     .replace(/(?:\s*(?:with (?:the )?(?:website|link)|website|link)\s*[:=]?\s*)?https?:\/\/[^\s<>]+/gi, ' ')
@@ -175,6 +239,21 @@ function parse(input, now = new Date()) {
     )
   )
     return { op: 'extract' };
+  const move = q.match(/^(?:move|shift|reschedule) (?:my |the )?(.+?) to (.+)$/i);
+  if (move && !/\b(?:then|and|aur|phir|earlier|later|back|ahead)\b/i.test(q)) {
+    const matches = require('chrono-node').en.GB.parse(dayFirst(move[2]), now, { forwardDate: true });
+    const m = matches[0];
+    if (
+      matches.length === 1 &&
+      !m.end &&
+      m.text === dayFirst(move[2]) &&
+      !move[2].includes('/') &&
+      (m.start.isCertain('day') || m.start.isCertain('weekday')) &&
+      !m.start.isCertain('hour')
+    )
+      return { op: 'moveDate', target: move[1], day: D.fromJSDate(m.start.date()).toISODate() };
+    return { op: 'show', target: move[1] };
+  }
   const edit = q.match(
     /^(?:move|shift|reschedule) (?:my |the )?(.+?) (?:by |to )?(\d+)\s*(minutes?|mins?|hours?|days?) (later|earlier|ahead|back)$/i,
   );
@@ -226,12 +305,36 @@ function parse(input, now = new Date()) {
     )
   )
     return;
-  if (/\b(?:and|aur)\s+(?:send|delete|email|book|open|schedule|cancel|add|make|play|create)\b/i.test(q))
+  if (
+    /\b(?:and|aur)\s+(?:send|delete|email|book|open|schedule|cancel|add|make|play|create|prepare|research|write|build|generate)\b/i.test(
+      q,
+    )
+  )
     return;
   const explicit =
     /^(?:schedule|add|book in calendar|create (?:an? )?(?:event|meeting|task)|calendar[: ])\b/i.test(q) ||
     /\b(?:on|to|in) (?:my )?calendar\b/i.test(q);
-  const raw = q
+  const multiple = q.match(/\bevery (\d+|two|three|four) (weeks?|days?|months?|years?)\b/i);
+  const interval = multiple
+    ? Number({ two: 2, three: 3, four: 4 }[multiple[1].toLowerCase()] || multiple[1])
+    : /\b(?:every other|alternate|har doosre)\b/i.test(q)
+      ? 2
+      : 1;
+  if (!interval || interval > 365) return { op: 'draft', title: q };
+  const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const set = q.match(
+    /\bevery (?:other )?((?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?:(?:,\s*(?:and )?| and | aur )(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))+)\b/i,
+  );
+  const weekdays = set
+    ? weekdayNames.flatMap((d, i) => (set[1].toLowerCase().includes(d.toLowerCase()) ? [i + 1] : []))
+    : [];
+  const today = D.fromJSDate(now).weekday;
+  const next = weekdays.find((n) => n >= today) || weekdays[0];
+  const raw = (set ? q.replace(set[1], weekdayNames[next - 1]) : q)
+    .replace(/\bevery (\d+|two|three|four) (weeks?|days?|months?|years?)\b/gi, (_, n, unit) =>
+      unit.toLowerCase().startsWith('week') ? 'every' : 'every ' + unit.replace(/s$/i, ''),
+    )
+    .replace(/\b(?:every other|alternate|har doosre)\b/gi, 'every')
     .replace(
       /\b(ek|do|teen|char|chaar|paanch|chhe|saat|aath|nau|das|gyarah|barah)(?=\s+baje)/gi,
       (x) =>
@@ -263,6 +366,7 @@ function parse(input, now = new Date()) {
     .trim();
   if (
     !explicit &&
+    !/^(?:meri|mera) /i.test(q) &&
     !/^(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b|today|tomorrow|every|my |i have )/i.test(
       raw,
     )
@@ -270,7 +374,7 @@ function parse(input, now = new Date()) {
     return;
   if (
     !explicit &&
-    !/\b(?:marathon|gym|meeting|exam|appointment|class|birthday|flight|race|concert|wedding|match|interview|lunch|dinner|salary|practice|training|trip|deadline)\b/i.test(
+    !/\b(?:conference|exhibition|seminar|workshop|marathon|gym|meeting|exam|appointment|class|birthday|flight|race|concert|wedding|match|interview|lunch|dinner|salary|practice|training|trip|deadline)\b/i.test(
       raw,
     )
   )
@@ -289,9 +393,9 @@ function parse(input, now = new Date()) {
             : /\bevery\b|weekly/i.test(raw)
               ? 'weekly'
               : 'none';
-  const text = raw
+  const text = dayFirst(raw)
     .replace(
-      /^(?:schedule|add|book in calendar|create|calendar)\s+(?:(?:a|an)\s+)?(?:(?:event|task)\s+)?|^(?:i have a |my )|(?:on|to|in) (?:my )?calendar$|\b(?:every (?:day|month|year)|daily|weekly|yearly|monthly|every|weekdays)\b/gi,
+      /^(?:schedule|add|book in calendar|create|calendar)\s+(?:(?:a|an)\s+)?(?:(?:event|task)\s+)?|^(?:i have (?:an? )?|my )|(?:on|to|in) (?:my )?calendar$|\b(?:every (?:day|month|year)|daily|weekly|yearly|monthly|every|weekdays)\b/gi,
       ' ',
     )
     .trim();
@@ -335,6 +439,8 @@ function parse(input, now = new Date()) {
     day: d.toISODate(),
     time,
     repeat,
+    interval,
+    weekdays,
     task: /\btask\b/i.test(q),
     duration: end && time ? Math.round((end.date() - start.date()) / 60000) : 60,
     end: end && !time ? D.fromJSDate(end.date()).toISODate() : d.toISODate(),

@@ -24,6 +24,14 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       if (process.platform === 'linux') args.unshift('--no-sandbox');
       async function start() {
         app = await electron.launch({ executablePath: require('electron'), args, timeout: 22000 });
+        await app.evaluate(({ safeStorage }) => {
+          if (process.platform !== 'win32') {
+            safeStorage.isEncryptionAvailable = () => true;
+            safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
+            safeStorage.encryptString = (v) => Buffer.from(v);
+            safeStorage.decryptString = (v) => Buffer.from(v).toString();
+          }
+        });
         app.on('window', (w) => {
           w.on('pageerror', (e) => errors.push(e.message));
           w.on('console', (m) => {

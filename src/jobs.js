@@ -469,6 +469,10 @@ class Scheduler {
             delete result.expansion;
           }
           if (result && hasSecret(JSON.stringify(result))) throw Error('A sensitive result was withheld.');
+          if (result?.status === 'partial' && result.artifacts?.length) {
+            s.output = result;
+            throw wait(result.text);
+          }
           if (result?.failed || result?.verified === false)
             throw Error(result.text || 'The result was not verified.');
           if (result) s.evidence = require('./evidence').proof(s, result);

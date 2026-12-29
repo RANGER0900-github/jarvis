@@ -27,7 +27,8 @@ function exportHTML(a) {
     );
   }
   const script = (src) => '<script>' + read(src).replace(/<\/script/gi, '<\\/script') + '</script>';
-  const payload = Buffer.from(JSON.stringify(a)).toString('base64');
+  const { binding, collection, event, group, slot, ...visible } = a;
+  const payload = Buffer.from(JSON.stringify(visible)).toString('base64');
   return (
     prefix +
     guard +
@@ -300,6 +301,38 @@ class Studio {
         this.guest.setVisible(true);
         return;
       }
+      if (op === 'revisePane') {
+        enabled(s, 'projectTools');
+        if (this.busy() || l.workspace.private || !a || arg.id !== a.id || arg.project !== l.workspace.active)
+          throw Error('Reopen this project after the active request.');
+        const doc = l.data(arg.target).at(-1);
+        if (!doc || doc.version !== arg.expected)
+          throw Error('Document changed. Reopen to review the latest revision.');
+        const patch = arg.patch;
+        const next = { ...doc };
+        if (typeof patch.body === 'string' && doc.kind !== 'app') next.body = patch.body;
+        if (typeof patch.html === 'string' && doc.kind === 'app') next.html = patch.html;
+        if (
+          doc.table &&
+          Array.isArray(patch.table) &&
+          patch.table.length >= 2 &&
+          patch.table.length <= Math.max(doc.table.length, 2001) &&
+          patch.table[0]?.length === doc.table[0].length
+        )
+          next.table = patch.table;
+        if (['ocean', 'mint', 'violet'].includes(patch.theme)) next.theme = patch.theme;
+        require('./connected').inspect(next);
+        const selected = l.active;
+        const saved = l.save(next, doc.id, doc.version);
+        if (doc.id !== selected.id) l.active = selected;
+        return {
+          version: saved.version,
+          versions: l
+            .data(doc.id)
+            .map((x) => x.version)
+            .reverse(),
+        };
+      }
       if (!a || !match) throw Error('Reopen the latest version.');
       if (['switch', 'split', 'tabs', 'rename', 'collectionExport'].includes(op)) {
         enabled(s, 'projectTools');
@@ -335,7 +368,11 @@ class Studio {
           title: x.title,
           version: x.version,
           body: x.body,
-          table: x.table?.slice(0, 200),
+          table: x.table,
+          id: x.id,
+          html: x.html,
+          theme: x.theme,
+          binding: x.binding,
           params: x.params,
           kind: x.kind,
         };

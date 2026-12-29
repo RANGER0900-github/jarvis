@@ -164,7 +164,15 @@ function render(view) {
   }
 }
 window.jarvis.listen((name, data) => {
-  if (name === 'view') render(data);
+  if (name === 'view') {
+    render(data);
+    if (data.deliveryId)
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (!document.hidden) call('calendarPresented', data.deliveryId);
+        }),
+      );
+  }
   if (name === 'level') orb.target = data;
 });
 $('stop').onclick = () => call(document.body.classList.contains('compact') ? 'dismissPanel' : 'cancel');

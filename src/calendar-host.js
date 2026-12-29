@@ -12,12 +12,50 @@ function service(context) {
     alarm,
     seen = '',
     retryAfter = 0;
+  let worker,
+    seq = 0;
+  const pending = new Map();
+  function range(c, ...range) {
+    if (!worker) {
+      worker = new (require('node:worker_threads').Worker)(path.join(__dirname, 'calendar-worker.js'));
+      c.changed = new Set(c.events.keys());
+      worker.on('message', ({ id, rows, error }) => {
+        const job = pending.get(id);
+        pending.delete(id);
+        if (error) job?.reject(Error(error));
+        else job?.resolve(rows);
+      });
+      worker.on('error', (err) => {
+        for (const job of pending.values()) job.reject(err);
+        pending.clear();
+        worker = null;
+      });
+    }
+    const changes = Array.from(c.changed, (key) => [key, c.events.get(key)]);
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, changes, range });
+      c.changed.clear();
+    });
+  }
   function get() {
     const ctx = context();
     if (!ctx.ready || !ctx.settings.calendar || ctx.workspace?.private)
       throw Error('Calendar requires an unlocked, non-private session and Calendar access.');
     if (!store) store = new Calendar(path.join(ctx.dataDir, 'calendar.sqlite'), ctx.vault);
     return store;
+  }
+  function sync(e) {
+    const ctx = context();
+    if (e?.artifacts.length && ctx.settings.projectTools && ctx.settings.calendar && !ctx.workspace.private) {
+      try {
+        require('./connected').refresh(ctx.library, { ...e, artifacts: structuredClone(e.artifacts) });
+      } catch {
+        ctx.warn?.('Event saved. Reopen Calendar to retry linked updates.');
+      }
+    }
+    return e;
   }
   function mirror() {
     const c = get(),
@@ -62,7 +100,7 @@ function service(context) {
         s.quietStart > s.quietEnd
           ? now.hour >= s.quietStart || now.hour < s.quietEnd
           : now.hour >= s.quietStart && now.hour < s.quietEnd;
-      const rows = c.poll();
+      const rows = c.poll(Date.now(), true);
       if (rows.length) {
         alarm = rows.at(-1);
         const msg =
@@ -79,6 +117,7 @@ function service(context) {
           text: msg,
           private: true,
           silent: quiet || s.focusUntil > Date.now() || c.meta('speech') !== 'on',
+          receipts: rows.map((r) => r.receipt),
           calendarId: alarm.id,
           calendarDay: alarm.occurrence,
           noHistory: true,
@@ -115,6 +154,38 @@ function service(context) {
   }
   async function command(a, ctx, approve) {
     const c = get();
+    async function prepare(e) {
+      enabled(ctx.settings, 'projectTools');
+      await approve(
+        'Create linked documents?',
+        e.title + ' · ' + (a.batch?.join(', ') || 'Overview, checklist and timeline'),
+      );
+      get();
+      ctx.beforeWrite?.();
+      if (a.batch) {
+        const project = ctx.workspace.active;
+        const batch = await require('./collection').run(a.batch, { ...ctx, event: e }, approve);
+        get();
+        enabled(ctx.settings, 'projectTools');
+        if (project !== ctx.workspace.active || c.events.get(e.id)?.rev !== e.rev)
+          throw Error('Event or project changed. Documents saved separately.');
+        if (e.artifacts.length + batch.artifacts.length > 100)
+          throw Error('Documents saved separately. Unlink older documents before adding more.');
+        last = c.save({
+          ...e,
+          artifacts: [...e.artifacts, ...batch.artifacts.map((x) => ({ ...x, project }))],
+        });
+        sync(last);
+        show({ day: e.day, id: e.id });
+        return { ...batch, text: 'Added ' + e.title + '. ' + batch.text };
+      }
+      const result = await control({ op: 'kit', id: e.id, rev: e.rev }, true);
+      show({ day: e.day, id: e.id });
+      return {
+        ...proof('Prepared ' + e.title + ' · Overview, checklist and timeline saved.'),
+        artifacts: result.artifacts.slice(-3),
+      };
+    }
     if (a.op === 'plan') {
       const { result, remaining } = require('./calendar-tools').propose(c);
       if (!result.length)
@@ -187,6 +258,7 @@ function service(context) {
           e ? 'Several events match. Choose one in Calendar.' : 'I could not find a matching upcoming event.',
         );
       }
+      if (a.op === 'prepare') return prepare(e);
       if (
         ['show', 'open'].includes(a.op) ||
         (e.repeat !== 'none' && a.op !== 'cancel') ||
@@ -196,6 +268,12 @@ function service(context) {
         return proof('Opened ' + e.title + '. Review the time or series before editing.');
       }
       let v = { ...e };
+      if (a.op === 'moveDate') {
+        v.day = a.day;
+        v.end = date(a.day, e.zone)
+          .plus({ days: date(e.end, e.zone).diff(date(e.day, e.zone), 'days').days })
+          .toISODate();
+      }
       if (a.op === 'move') {
         const d = date(e.day + 'T' + (e.time || '00:00'), e.zone).plus({ minutes: a.minutes });
         v.day = d.toISODate();
@@ -212,7 +290,7 @@ function service(context) {
       await approve('Update Calendar?', a.op + ' · ' + e.title + ' · ' + v.day + ' ' + v.time);
       get();
       ctx.beforeWrite?.();
-      last = c.save(v, a.op === 'cancel' && e.repeat === 'none');
+      last = sync(c.save(v, a.op === 'cancel' && e.repeat === 'none'));
       show({ day: v.day });
       return proof('Updated ' + e.title + ' · ' + v.day + ' ' + v.time);
     }
@@ -254,7 +332,7 @@ function service(context) {
       if (target !== last) throw Error('A newer change was made. Choose the event again.');
       get();
       ctx.beforeWrite?.();
-      c.undo(last.id, last.rev);
+      sync(c.undo(last.id, last.rev));
       last = null;
       show({});
       return proof('Calendar change undone.');
@@ -278,10 +356,26 @@ function service(context) {
     const n = c.events.size,
       e = c.save(v);
     if (c.events.size !== n) last = e;
+    if (a.prepare) {
+      try {
+        return await prepare(e);
+      } catch (error) {
+        return {
+          ...proof('Calendar event saved. Documents incomplete. ' + error.message),
+          status: 'partial',
+          verified: false,
+        };
+      }
+    }
     const conflict =
       e.time &&
       c
-        .list(e.day, e.day)
+        .list(
+          date(e.day).minus({ days: 2 }).toISODate(),
+          date(e.day)
+            .plus({ days: Math.ceil(e.duration / 1440) + 2 })
+            .toISODate(),
+        )
         .some(
           (x) =>
             x.id !== e.id &&
@@ -304,7 +398,7 @@ function service(context) {
         (conflict ? ' Another event overlaps.' : ''),
     );
   }
-  async function control(a) {
+  async function control(a, internal = false) {
     const { dialog, shell, nativeImage } = require('electron');
     const c = get(),
       ctx = context(),
@@ -316,8 +410,15 @@ function service(context) {
     const e = c.events.get(a.id);
     if (a.op === 'list') {
       mirror();
+      const events = await range(c, a.from, a.to, a.query);
+      check();
+      for (const id of new Set(events.filter((e) => e.artifacts.length).map((e) => e.id)))
+        sync(c.events.get(id));
       return {
-        events: c.list(a.from, a.to, a.query),
+        events,
+        trash: [...get().events.values()]
+          .filter((x) => x.deleted && !x.legacy)
+          .map(({ id, title, rev, day }) => ({ id, title, rev, day })),
         project: l?.workspace.active,
         items: s.projectTools && l ? l.list() : [],
         theme: c.meta('theme') || 'Dark',
@@ -327,6 +428,11 @@ function service(context) {
         alerts: s.calendarAlerts,
       };
     }
+    if (a.op === 'purge' || a.op === 'recover') {
+      if (!e?.deleted || e.rev !== a.rev || e.legacy) throw Error('Reopen deleted events.');
+      if (a.op === 'purge') return c.purge(e.id, e.rev);
+      return sync(c.save(e));
+    }
     if (a.op === 'prefs') {
       if (['Auto', 'Dark', 'Light'].includes(a.theme)) c.meta('theme', a.theme);
       c.meta('brief', a.brief ? 'on' : 'off');
@@ -335,13 +441,8 @@ function service(context) {
     }
     if (a.op === 'split') {
       const v = a.event;
-      if (!e || e.rev !== v.rev || e.repeat === 'none' || !v.occurrence)
-        throw Error('Reopen the series first.');
-      check('projectTools');
-      last = c.atomic(() => {
-        c.save({ ...e, except: [...e.except, v.occurrence] });
-        return c.save({ ...v, repeat: 'none', until: '', except: [], id: null, uid: '' });
-      });
+      if (v.artifacts?.length) check('projectTools');
+      last = c.split(v, !!a.future);
       return last;
     }
     if (a.op === 'save' || a.op === 'remove') {
@@ -354,12 +455,12 @@ function service(context) {
         delete v.legacy;
       } else v.uid = c.events.get(v.id)?.uid;
       const n = c.events.size,
-        r = c.save(v, a.op === 'remove');
+        r = sync(c.save(v, a.op === 'remove'));
       if (v.id || n !== c.events.size) last = r;
       return r;
     }
     if (a.op === 'undo') {
-      const r = c.undo(a.id, a.rev);
+      const r = sync(c.undo(a.id, a.rev));
       last = null;
       return r;
     }
@@ -409,38 +510,12 @@ function service(context) {
         check('files');
         return studio.exportArtifact(summary, 'pdf');
       }
-      if (ctx.busy) throw Error('Finish the active request first.');
-      const packet = [
-        summary,
-        {
-          kind: 'table',
-          title: e.title + ' · Checklist',
-          table: [
-            ['Preparation', 'Status'],
-            ...(e.checklist.length
-              ? e.checklist.map((x) => [x.text, x.done ? 'Complete' : 'Pending'])
-              : [
-                  ['Confirm time and venue', 'Pending'],
-                  ['Prepare documents', 'Pending'],
-                  ['Check transport', 'Pending'],
-                ]),
-          ],
-        },
-        {
-          kind: 'table',
-          title: e.title + ' · Timeline',
-          table: [
-            ['Date', 'Milestone'],
-            ...[
-              [7, 'Review requirements'],
-              [1, 'Prepare essentials'],
-              [0, e.title],
-            ].map(([n, t]) => [date(e.day).minus({ days: n }).toISODate(), t]),
-          ],
-        },
-      ];
+      if (ctx.busy && !internal) throw Error('Finish the active request first.');
+      const packet = require('./connected').templates(e);
       const group = require('node:crypto').randomUUID(),
-        items = packet.map((x) => l.save({ ...x, group, event: e.id }));
+        items = packet.map((x, slot) =>
+          l.save({ ...x, group, event: e.id, binding: { slot, base: x, rev: e.rev + 1 } }),
+        );
       last = c.save({
         ...e,
         artifacts: [
@@ -480,7 +555,36 @@ function service(context) {
         throw Error('File too large.');
       const b = fs.readFileSync(file);
       if (a.op === 'restore') {
-        c.restore(b, a.password);
+        const { counts, data } = c.inspect(b, a.password);
+        const project = l?.workspace.active;
+        const docs = data.documents || [];
+        const available = s.projectTools && l ? docs.filter((x) => x.project === project) : [];
+        const { response } = await dialog.showMessageBox({
+          type: 'question',
+          title: 'Restore calendar',
+          message:
+            counts.new +
+            ' new · ' +
+            counts.recover +
+            ' deleted to recover · ' +
+            counts.existing +
+            ' existing events',
+          detail:
+            available.length +
+            ' Studio documents eligible in this project. Existing documents stay unchanged. ' +
+            (docs.length - available.length) +
+            ' outside scope.',
+          buttons: ['Keep current events', 'Replace matching events', 'Cancel'],
+          cancelId: 2,
+        });
+        if (response === 2) return;
+        check('files');
+        const apply = () => c.restore(b, a.password, response === 1);
+        if (available.length) {
+          check('projectTools');
+          if (l.workspace.active !== project) throw Error('Project changed.');
+          l.importDocuments(available, apply);
+        } else apply();
         return;
       }
       if (a.op === 'import') return parseICS(b.toString());
@@ -506,7 +610,25 @@ function service(context) {
       const bytes = file
         ? Buffer.from(file.data, 'base64')
         : a.op === 'backup'
-          ? c.backup(a.password)
+          ? c.backup(
+              a.password,
+              s.projectTools && l
+                ? (a.whole
+                    ? l.list().map((x) => x.id)
+                    : [
+                        ...new Set(
+                          [...c.events.values()]
+                            .filter((x) => !x.deleted && !x.legacy)
+                            .flatMap((x) =>
+                              x.artifacts.filter((r) => r.project === l.workspace.active).map((r) => r.id),
+                            ),
+                        ),
+                      ]
+                  )
+                    .map((id) => ({ id, project: l.workspace.active, rows: l.data(id) }))
+                    .filter((x) => x.rows.length)
+                : [],
+            )
           : Buffer.from(ics([...c.events.values()].filter((x) => !x.deleted && !x.legacy)));
       const target = await dialog.showSaveDialog({
         defaultPath: file ? path.basename(file.name) : 'Jarvis.' + (a.op === 'backup' ? 'jcal' : 'ics'),
@@ -519,6 +641,21 @@ function service(context) {
     }
     throw Error('Unknown calendar action.');
   }
-  return { command, control, tick, close: () => store?.close() };
+  return {
+    command,
+    control,
+    tick,
+    current(ids) {
+      const c = get();
+      return ids.every((id) => c.db.prepare('SELECT 1 FROM alarms WHERE id=? AND due>=0').get(id));
+    },
+    acknowledge(ids) {
+      get().acknowledge(ids);
+    },
+    close: () => {
+      worker?.terminate();
+      store?.close();
+    },
+  };
 }
 module.exports = { service };

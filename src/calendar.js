@@ -1,7 +1,14 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
 const { DateTime: D } = require('luxon');
-const { randomUUID, randomBytes, createCipheriv, createDecipheriv, scryptSync } = require('node:crypto');
+const {
+  createHash,
+  randomUUID,
+  randomBytes,
+  createCipheriv,
+  createDecipheriv,
+  scryptSync,
+} = require('node:crypto');
 const zone = () => D.local().zoneName;
 const date = (s, z = zone()) => D.fromISO(s, { zone: z });
 const rules = ['none', 'daily', 'weekly', 'monthly', 'yearly', 'lastFriday', 'weekdays'];
@@ -65,6 +72,9 @@ function normalize(v) {
     throw Error('Check the event title, dates and time zone.');
   if (time && (!/^\d\d:\d\d$/.test(time) || date(day + 'T' + time, z).toFormat('HH:mm') !== time))
     throw Error('That local time does not exist. Choose another time.');
+  const fold = ['earlier', 'later'].includes(v.fold) ? v.fold : '';
+  if (time && !fold && date(day + 'T' + time, z).getPossibleOffsets().length > 1)
+    throw Error('This time occurs twice. Choose the earlier or later time in the daylight saving field.');
   const duration = Number(v.duration ?? 60),
     repeat = v.repeat || 'none',
     interval = Number(v.interval || 1);
@@ -78,6 +88,11 @@ function normalize(v) {
     interval > 365
   )
     throw Error('Invalid duration or recurrence.');
+  const count = Number(v.count ?? 0);
+  if (!Number.isInteger(count) || count < 0 || count > 10000 || (count && v.until))
+    throw Error('Choose a repeat count or end date.');
+  const weekdays = repeat === 'weekly' ? [...new Set(v.weekdays || [])].sort() : [];
+  if (weekdays.some((n) => !Number.isInteger(n) || n < 1 || n > 7)) throw Error('Invalid weekday.');
   const alerts = [...new Set(v.alerts ?? defaults(title, time))];
   if (alerts.length > 12 || alerts.some((x) => !Number.isInteger(x) || x < 0 || x > 525600))
     throw Error('Use up to 12 reminders in minutes.');
@@ -93,6 +108,9 @@ function normalize(v) {
     duration,
     repeat,
     interval,
+    count,
+    weekdays,
+    fold,
     until: v.until || '',
     category: str(v.category, 32) || 'Personal',
     location: str(v.location, 300),
@@ -104,14 +122,12 @@ function normalize(v) {
     priority: ['High', 'Normal', 'Low'].includes(v.priority) ? v.priority : 'Normal',
     checklist: (v.checklist || []).slice(0, 100).map((x) => ({ text: str(x.text, 300), done: !!x.done })),
     except: (v.except || []).filter((x) => /^\d{4}-\d\d-\d\d$/.test(x)),
-    artifacts: (v.artifacts || [])
-      .slice(0, 100)
-      .map((x) => ({
-        id: str(x.id, 36),
-        project: str(x.project, 100),
-        version: Number(x.version),
-        title: str(x.title, 180),
-      })),
+    artifacts: (v.artifacts || []).slice(0, 100).map((x) => ({
+      id: str(x.id, 36),
+      project: str(x.project, 100),
+      version: Number(x.version),
+      title: str(x.title, 180),
+    })),
     files: (v.files || [])
       .slice(0, 12)
       .map((x) => ({ id: str(x.id, 36), name: str(x.name, 160), image: !!x.image })),
@@ -120,7 +136,8 @@ function normalize(v) {
   };
 }
 function occurrence(e, day) {
-  const start = date(day + 'T' + (e.time || '00:00'), e.zone);
+  const wall = date(day + 'T' + (e.time || '00:00'), e.zone);
+  const start = e.fold ? wall.getPossibleOffsets().at(e.fold === 'later' ? -1 : 0) : wall;
   const end = e.time
     ? start.plus({ minutes: e.duration })
     : start.plus({ days: 1 + Math.round(date(e.end, e.zone).diff(date(e.day, e.zone), 'days').days) });
@@ -133,7 +150,7 @@ function occurrence(e, day) {
   };
 }
 function between(e, from, to) {
-  if (e.day > to || (e.until && e.until < from)) return [];
+  if (e.day > to) return [];
   if (e.repeat === 'none')
     return e.end < from && (!e.time || +date(from, e.zone) >= occurrence(e, e.day).finish)
       ? []
@@ -142,28 +159,40 @@ function between(e, from, to) {
     start = date(from, e.zone).minus({
       days: e.time ? Math.ceil(e.duration / 1440) : Math.round(date(e.end, e.zone).diff(a, 'days').days),
     });
+  const lower = +date(from, e.zone),
+    first = start.toISODate();
   const unit =
     { weekly: 'weeks', monthly: 'months', lastFriday: 'months', yearly: 'years' }[e.repeat] || 'days';
   let i = Math.max(0, Math.floor(start.diff(a, unit)[unit] / e.interval) - 1);
   const rows = [];
-  for (; rows.length < 5000; i++) {
-    let d = a.plus({ [unit]: i * e.interval });
+  let seen = 0;
+  if (e.count) i = 0;
+  const days =
+    e.repeat === 'weekly' && e.weekdays?.length
+      ? e.weekdays
+      : e.repeat === 'weekdays'
+        ? [1, 2, 3, 4, 5]
+        : null;
+  const step = days ? 'weeks' : unit;
+  if (days && !e.count) i = Math.max(0, Math.floor(start.diff(a, 'weeks').weeks / e.interval) - 1);
+  for (; rows.length < 10000; i++) {
+    let d = a.plus({ [step]: i * e.interval });
+    if (days) d = d.startOf('week');
+    if (!d.isValid || d.toISODate() > to || (e.until && d.toISODate() > e.until)) break;
     if (e.repeat === 'lastFriday') {
       d = d.endOf('month');
       d = d.minus({ days: (d.weekday + 2) % 7 });
     }
-    const day = d.toISODate();
-    if (!day || day > to || (e.until && day > e.until)) break;
-    if (
-      day < e.day ||
-      day < start.toISODate() ||
-      e.except.includes(day) ||
-      (e.repeat === 'weekdays' && d.weekday > 5) ||
-      (['monthly', 'yearly'].includes(e.repeat) && d.day !== a.day)
-    )
-      continue;
-    const r = occurrence(e, day);
-    if (r.finish > +date(from, e.zone)) rows.push(r);
+    if (['monthly', 'yearly'].includes(e.repeat) && d.day !== a.day) continue;
+    for (const n of days || [1]) {
+      const day = (n === 1 ? d : d.plus({ days: n - 1 })).toISODate();
+      if (day < e.day || day > to || (e.until && day > e.until)) continue;
+      if (!e.count && day < first) continue;
+      const r = occurrence(e, day);
+      if (e.time && D.fromMillis(r.start, { zone: e.zone }).toFormat('HH:mm') !== e.time) continue;
+      if (e.count && ++seen > e.count) return rows;
+      if (r.finish > lower && !e.except.includes(day)) rows.push(r);
+    }
   }
   return rows;
 }
@@ -179,20 +208,36 @@ class Calendar {
       this.meta('key', k);
     }
     this.key = Buffer.from(vault.open(k), 'base64');
+    this.db.exec(
+      'CREATE TABLE IF NOT EXISTS hashes(digest TEXT PRIMARY KEY,id TEXT);CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY,expires INTEGER)',
+    );
     this.events = new Map();
+    this.cache = new Map();
     this.keys = new Map();
     this.repeats = new Set();
     for (const row of this.db.prepare('SELECT * FROM events').iterate()) {
       const e = decrypt(this.key, row.body);
       if (e.id !== row.id) throw Error('Calendar record mismatch.');
-      this.index(e);
+      this.index({ ...e, count: e.count ?? 0, weekdays: e.weekdays ?? [], fold: e.fold ?? '' });
     }
     this.refresh();
   }
   keyOf(e) {
-    return e.uid || JSON.stringify([e.title.toLowerCase(), e.day, e.time, e.zone]);
+    if (e.uid) return e.uid;
+    const { id, rev, updated, deleted, ...fields } = e;
+    return createHash('sha256')
+      .update(
+        JSON.stringify(
+          Object.keys(fields)
+            .sort()
+            .map((k) => (k === 'title' ? e.title.toLowerCase() : fields[k])),
+        ),
+      )
+      .digest('hex');
   }
   index(e) {
+    this.cache.delete(e.id);
+    this.changed?.add(e.id);
     const old = this.events.get(e.id);
     if (old && this.keys.get(this.keyOf(old)) === old.id) this.keys.delete(this.keyOf(old));
     this.events.set(e.id, e);
@@ -207,13 +252,13 @@ class Calendar {
   atomic(fn) {
     if (this.tx) return fn();
     this.tx = new Map();
-    this.db.exec('BEGIN IMMEDIATE');
     try {
+      this.db.exec('BEGIN IMMEDIATE');
       const r = fn();
       this.db.exec('COMMIT');
       return r;
     } catch (e) {
-      this.db.exec('ROLLBACK');
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
       for (const [id, old] of this.tx) old ? this.events.set(id, old) : this.events.delete(id);
       this.keys.clear();
       this.repeats.clear();
@@ -223,18 +268,20 @@ class Calendar {
       this.tx = null;
     }
   }
-  save(v, remove = false) {
+  save(v, remove = false, restoredId) {
     const old = this.events.get(v.id);
+    if (v.files?.some((f) => !this.db.prepare('SELECT 1 FROM files WHERE id=?').get(f.id)))
+      throw Error('Missing event attachment.');
     if (v.id && (!old || old.rev !== v.rev)) throw Error('This event changed. Reopen it before editing.');
     const e = {
       ...normalize(v),
-      id: old?.id || randomUUID(),
+      id: old?.id || restoredId || randomUUID(),
       rev: (old?.rev || 0) + 1,
       updated: Date.now(),
       deleted: remove,
     };
     if (remove && !old) throw Error('Choose an existing event.');
-    if (!old) {
+    if (!old && !restoredId) {
       const existing =
         this.keys.get(this.keyOf(e)) || (e.uid.endsWith('@jarvis.local') && e.uid.split('@')[0]);
       if (existing && this.events.has(existing) && !this.events.get(existing).deleted)
@@ -251,6 +298,39 @@ class Calendar {
       if (old) this.db.prepare('DELETE FROM alarms WHERE id LIKE ? AND due>=0').run(e.id + ':%');
       this.schedule(e);
       return e;
+    });
+  }
+  split(v, future = false) {
+    const e = this.events.get(v.id),
+      day = v.occurrence;
+    if (
+      !e ||
+      e.deleted ||
+      e.rev !== v.rev ||
+      e.repeat === 'none' ||
+      !day ||
+      !between(e, day, day).some((x) => x.occurrence === day)
+    )
+      throw Error('Reopen the series first.');
+    return this.atomic(() => {
+      const standalone = { ...v, id: null, uid: '', artifacts: [], except: [] };
+      if (!future) {
+        this.save({ ...e, except: [...e.except, day] });
+        return this.save({ ...standalone, repeat: 'none', count: 0, until: '' }, false, randomUUID());
+      }
+      if (day === e.day) return this.save(v);
+      const until = date(day, e.zone).minus({ days: 1 }).toISODate();
+      const remaining = e.count ? e.count - between({ ...e, except: [] }, e.day, until).length : 0;
+      this.save({ ...e, count: 0, until, except: e.except.filter((x) => x < day) });
+      return this.save(
+        {
+          ...standalone,
+          count: e.count === Number(v.count) ? remaining : v.count,
+          except: e.except.filter((x) => x >= day),
+        },
+        false,
+        randomUUID(),
+      );
     });
   }
   undo(id, rev) {
@@ -272,8 +352,22 @@ class Calendar {
         (q && ![e.title, e.location, e.notes, e.category].join(' ').toLowerCase().includes(q.toLowerCase()))
       )
         continue;
-      if (e.repeat === 'none' && (e.day > to || (e.end < from && (!e.time || e.day < cutoff)))) continue;
-      out.push(...between(e, from, to));
+      if (
+        e.repeat === 'none' &&
+        (e.day > to ||
+          (e.end < from &&
+            (!e.time ||
+              e.day < cutoff ||
+              Math.ceil(e.duration / 1440) + 1 < (Date.parse(from) - Date.parse(e.day)) / 86400000)))
+      )
+        continue;
+      const cache = this.cache.get(e.id);
+      if (cache?.from === from && cache.to === to && cache.event === e) out.push(...cache.rows);
+      else {
+        const rows = between(e, from, to);
+        if (e.repeat !== 'none') this.cache.set(e.id, { event: e, from, to, rows });
+        out.push(...rows);
+      }
     }
     return out.sort((a, b) => a.start - b.start);
   }
@@ -286,7 +380,7 @@ class Calendar {
       const from =
         e.repeat === 'none' ? e.day : today.plus({ minutes: offset }).minus({ days: 1 }).toISODate();
       for (const r of between(e, from, limit)) {
-        const due = +date(r.occurrence + 'T' + (e.time || '09:00'), e.zone) - offset * 60000;
+        const due = (e.time ? r.start : +date(r.occurrence + 'T09:00', e.zone)) - offset * 60000;
         if (due < e.updated - 1000) continue;
         add.run([e.id, r.occurrence, due].join(':'), due, encrypt(this.key, { id: e.id, day: r.occurrence }));
       }
@@ -295,23 +389,38 @@ class Calendar {
   refresh(now = Date.now()) {
     const day = D.fromMillis(now).toISODate();
     if (this.meta('day') === day) return;
+    this.expire(now);
     this.atomic(() => {
       for (const id of this.repeats) this.schedule(this.events.get(id), now);
       this.meta('day', day);
     });
   }
-  poll(now = Date.now()) {
+  acknowledge(ids) {
+    this.atomic(() => {
+      for (const id of ids) {
+        this.db.prepare('UPDATE alarms SET due=-1 WHERE id=?').run(id);
+        this.db.prepare('DELETE FROM claims WHERE id=?').run(id);
+      }
+    });
+  }
+  poll(now = Date.now(), lease = false) {
     this.refresh(now);
     if (!this.db.prepare('SELECT 1 FROM alarms WHERE due BETWEEN 0 AND ? LIMIT 1').get(now)) return [];
     return this.atomic(() => {
-      const rows = this.db.prepare('SELECT * FROM alarms WHERE due BETWEEN 0 AND ? ORDER BY due').all(now);
+      const rows = this.db
+        .prepare(
+          'SELECT * FROM alarms WHERE due BETWEEN 0 AND ? AND id NOT IN (SELECT id FROM claims WHERE expires>?) ORDER BY due',
+        )
+        .all(now, now);
       const out = [];
       for (const r of rows) {
         const a = decrypt(this.key, r.body),
           e = this.events.get(a.id);
-        this.db.prepare('UPDATE alarms SET due=-1 WHERE id=?').run(r.id);
+        if (lease && e && !e.deleted && !e.done && !e.except.includes(a.day))
+          this.db.prepare('INSERT OR REPLACE INTO claims VALUES(?,?)').run(r.id, now + 60000);
+        else this.acknowledge([r.id]);
         if (e && !e.deleted && !e.done && !e.except.includes(a.day))
-          out.push({ ...e, occurrence: a.day, due: r.due });
+          out.push({ ...e, occurrence: a.day, due: r.due, receipt: r.id });
       }
       return out;
     });
@@ -326,43 +435,94 @@ class Calendar {
   }
   addFile(name, data, image) {
     if (data.length > 10000000) throw Error('Use a file under 10 MB.');
+    const digest = createHash('sha256').update(data).digest('hex');
+    const match = this.db.prepare('SELECT id FROM hashes WHERE digest=?').get(digest);
+    if (match) return { id: match.id, name, image };
     const id = randomUUID();
     this.db
       .prepare('INSERT INTO files VALUES(?,?)')
       .run(id, encrypt(this.key, { data: data.toString('base64'), name, image }));
+    this.db.prepare('INSERT INTO hashes VALUES(?,?)').run(digest, id);
     return { id, name, image };
   }
   file(id) {
     return decrypt(this.key, this.db.prepare('SELECT body FROM files WHERE id=?').get(id).body);
   }
-  backup(password) {
+  expire(now = Date.now()) {
+    for (const e of this.events.values())
+      if (e.deleted && e.updated < now - 30 * 86400000) this.purge(e.id, e.rev);
+  }
+  purge(id, rev) {
+    const e = this.events.get(id);
+    if (!e?.deleted || e.rev !== rev) throw Error('Reopen deleted events.');
+    this.atomic(() => {
+      const candidates = new Set();
+      for (const row of this.db.prepare('SELECT body FROM history WHERE id=?').iterate(id))
+        for (const f of decrypt(this.key, row.body).files) candidates.add(f.id);
+      for (const table of ['history', 'events'])
+        this.db.prepare('DELETE FROM ' + table + ' WHERE id=?').run(id);
+      this.db.prepare('DELETE FROM alarms WHERE id LIKE ?').run(id + ':%');
+
+      for (const row of this.db.prepare('SELECT body FROM history').iterate()) {
+        if (!candidates.size) break;
+        for (const f of decrypt(this.key, row.body).files) candidates.delete(f.id);
+      }
+      for (const file of candidates) {
+        this.db.prepare('DELETE FROM files WHERE id=?').run(file);
+        this.db.prepare('DELETE FROM hashes WHERE id=?').run(file);
+      }
+    });
+    this.events.delete(id);
+    this.changed?.add(id);
+  }
+  backup(password, documents = []) {
     if (password.length < 12) throw Error('Use at least 12 characters.');
     const salt = randomBytes(16);
-    const files = Array.from(this.db.prepare('SELECT * FROM files').iterate(), (r) => [
-      r.id,
-      decrypt(this.key, r.body),
+    const events = [...this.events.values()].filter((e) => !e.deleted && !e.legacy);
+    const files = [...new Set(events.flatMap((e) => e.files.map((f) => f.id)))].map((id) => [
+      id,
+      this.file(id),
     ]);
-    return Buffer.concat([
+    const bytes = Buffer.concat([
       salt,
-      encrypt(scryptSync(password, salt, 32), {
-        v: 1,
-        events: [...this.events.values()].filter((e) => !e.deleted && !e.legacy),
-        files,
-      }),
+      encrypt(scryptSync(password, salt, 32), { v: 2, events, files, documents }),
     ]);
+    if (bytes.length > 100000000) throw Error('Backup exceeds the 100 MB restore limit.');
+    return bytes;
   }
-  restore(bytes, password) {
+  inspect(bytes, password) {
     const data = decrypt(scryptSync(password, bytes.subarray(0, 16), 32), bytes.subarray(16));
-    if (data.v !== 1) throw Error('Unsupported backup.');
+    if (![1, 2].includes(data.v)) throw Error('Unsupported backup.');
+    const files = new Map(data.files);
+    const counts = { new: 0, recover: 0, existing: 0 };
+    for (const e of data.events) {
+      if (!/^[a-f0-9-]{36}$/.test(e.id) || e.deleted || e.legacy) throw Error('Invalid event.');
+      const v = normalize(e);
+      for (const f of v.files) if (!files.has(f.id)) throw Error('Missing attachment.');
+      const old = this.events.get(e.id);
+      counts[!old ? 'new' : old.deleted ? 'recover' : 'existing']++;
+    }
+    return { data, counts };
+  }
+  restore(bytes, password, replace = false) {
+    const { data } = this.inspect(bytes, password);
     return this.atomic(() => {
+      const refs = new Set(data.events.flatMap((e) => e.files.map((f) => f.id)));
       for (const [id, file] of data.files)
-        this.db.prepare('INSERT OR IGNORE INTO files VALUES(?,?)').run(id, encrypt(this.key, file));
-      for (const e of data.events)
-        if (!this.events.has(e.id)) this.save({ ...e, id: null, uid: e.uid || e.id });
+        if (refs.has(id)) {
+          const old = this.db.prepare('SELECT body FROM files WHERE id=?').get(id);
+          if (old && decrypt(this.key, old.body).data !== file.data) throw Error('Attachment conflict.');
+          if (!old) this.db.prepare('INSERT INTO files VALUES(?,?)').run(id, encrypt(this.key, file));
+        }
+      for (const e of data.events) {
+        const old = this.events.get(e.id);
+        if (!old) this.save({ ...e, id: null }, false, e.id);
+        else if (old.deleted || replace) this.save({ ...e, rev: old.rev });
+      }
     });
   }
   close() {
     this.db.close();
   }
 }
-module.exports = { Calendar, normalize, between, zone, date, url, defaults };
+module.exports = { encrypt, decrypt, Calendar, normalize, between, zone, date, url, defaults };

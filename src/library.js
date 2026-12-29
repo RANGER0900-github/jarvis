@@ -196,18 +196,95 @@ class Library {
   file(name) {
     return path.join(this.dir(), name + '.json');
   }
+  key() {
+    const vault = this.workspace.studioVault;
+    if (!vault) return;
+    const file = this.file('studio-key');
+    if (this.keyFile === file) return this.secret;
+    let wrapped = read(file, null);
+    if (!wrapped) {
+      wrapped = vault.seal(require('node:crypto').randomBytes(32).toString('base64'));
+      write(file, wrapped);
+    }
+    const key = Buffer.from(vault.open(wrapped), 'base64');
+    if (key.length !== 32) throw Error('Unable to unlock Studio.');
+    this.keyFile = file;
+    this.secret = key;
+    return key;
+  }
+  store(id, rows) {
+    if (!uuid.test(id)) throw Error('Unknown artifact.');
+    const key = this.key();
+    if (!key) return write(this.file(id), rows);
+    const { encrypt, decrypt } = require('./calendar');
+    const box = { sealed: encrypt(key, rows).toString('base64') };
+    if (JSON.stringify(decrypt(key, Buffer.from(box.sealed, 'base64'))) !== JSON.stringify(rows))
+      throw Error('Studio encryption failed.');
+    write(this.file(id), box);
+  }
   data(id) {
     if (!uuid.test(id)) throw Error('Unknown artifact.');
-    return read(this.file(id), []);
+    const raw = read(this.file(id), null);
+    if (!raw) return [];
+    const key = this.key();
+    if (Array.isArray(raw)) {
+      if (key && !this.workspace.private) {
+        this.store(id, raw);
+        return this.data(id);
+      }
+      return raw;
+    }
+    const rows = require('./calendar').decrypt(key, Buffer.from(raw.sealed, 'base64'));
+    if (rows.some((x) => x.id !== id)) throw Error('Document identity mismatch.');
+    return rows;
+  }
+  importDocuments(documents, apply) {
+    const added = [];
+    try {
+      for (const { project, id, rows } of documents) {
+        if (project !== this.workspace.active || this.data(id).length) continue;
+        if (
+          !Array.isArray(rows) ||
+          !rows.length ||
+          rows.length > 11 ||
+          rows.some((x) => x.id !== id || !Number.isInteger(x.version)) ||
+          hasSecret(JSON.stringify(rows))
+        )
+          throw Error('Invalid Studio backup.');
+        for (const x of rows) require('./connected').inspect(x);
+        this.store(id, rows);
+        added.push(id);
+        if (JSON.stringify(this.data(id)) !== JSON.stringify(rows))
+          throw Error('Document verification failed.');
+      }
+      return apply();
+    } catch (e) {
+      for (const id of added) fs.rmSync(this.file(id), { force: true });
+      throw e;
+    }
   }
   list() {
+    this.catalog ??= new Map();
     return fs
       .readdirSync(this.dir())
       .filter((x) => uuid.test(x.slice(0, -5)) && x.endsWith('.json'))
       .map((x) => {
-        const versions = this.data(x.slice(0, -5)),
-          a = versions.at(-1);
-        return a && { id: a.id, title: a.title, kind: a.kind, group: a.group, at: a.at, version: a.version };
+        const id = x.slice(0, -5),
+          file = this.file(id),
+          st = fs.lstatSync(file, { bigint: true });
+        const stamp = String(st.ino) + '/' + st.mtimeNs;
+        if (this.catalog.get(file)?.stamp === stamp) return this.catalog.get(file).item;
+        const a = this.data(id).at(-1);
+        const item = a && {
+          id: a.id,
+          title: a.title,
+          kind: a.kind,
+          group: a.group,
+          at: a.at,
+          version: a.version,
+        };
+        this.catalog.set(file, { stamp, item });
+        return item;
       })
       .filter(Boolean)
       .sort((a, b) => b.at - a.at);
@@ -255,7 +332,10 @@ class Library {
       throw Error('This version changed. Reopen the current artifact.');
     const a = {
       group: last?.group,
+      slot: last?.slot,
+      collection: last?.collection,
       event: last?.event,
+      binding: last?.binding,
       ...content,
       id: id || randomUUID(),
       at: Date.now(),
@@ -264,7 +344,7 @@ class Library {
     if (hasSecret(JSON.stringify(a))) throw Error('Remove credentials before saving an artifact.');
     if (Buffer.byteLength(JSON.stringify(a)) > 1800000)
       throw Error('Artifact exceeds the project size limit.');
-    write(this.file(a.id), [...versions.slice(-10), a]);
+    this.store(a.id, [...versions.slice(-10), a]);
     if (JSON.stringify(this.data(a.id).at(-1)) !== JSON.stringify(a))
       throw Error('Saved revision could not be verified.');
     this.active = a;

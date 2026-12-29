@@ -661,3 +661,16 @@ main.divided > * {
   padding: 24px;
   line-height: 1.65;
 }
+[data-theme=ocean]{--accent:#97caff}
+[data-theme=violet]{--accent:#c6a1ff}
+[data-theme=mint]{--accent:#75edc8}
+[data-theme] h2,[data-theme] h1,.composer small{color:var(--accent)}
+.composer textarea,.composer input{background:#101625;border:1px solid #384358;border-radius:9px;color:#f1f6ff;padding:9px;font:inherit;box-sizing:border-box}
+.composer textarea{width:100%;min-height:140px;resize:vertical;line-height:1.6}
+.composer input{width:100%;min-width:100px}
+.composer td{padding:3px}
+.composer :focus-visible{outline:2px solid var(--accent)}
+.composer .actions{flex-wrap:wrap;gap:6px;margin:10px 0}
+.composer .table{overflow:auto;max-height:52vh}
+main.divided{grid-template-columns:auto minmax(240px,1fr)}
+main.divided #paper{width:44vw;resize:horizontal;max-width:65vw;min-width:230px}

@@ -11,6 +11,7 @@ const standalone = !window.jarvis;
 const say = (s) => {
   if ($('feedback')) $('feedback').textContent = s;
 };
+let activeProject;
 let a,
   chart,
   old,
@@ -242,6 +243,7 @@ function calculator() {
   );
 }
 async function flush() {
+  if (!standalone) await savePanes();
   clearTimeout(timer);
   if (standalone || a?.kind !== 'sip') return;
   if (saving) await saving;
@@ -335,6 +337,9 @@ function versions(items) {
 }
 function render(data) {
   a = data.artifact;
+  activeProject = data.project;
+  $('paper').dataset.theme = a.theme || 'ocean';
+  if (!standalone) panes.clear();
   if (!standalone && data.tabs) {
     $('otherDoc').hidden = true;
     document.querySelector('main').classList.remove('divided');
@@ -400,6 +405,16 @@ function render(data) {
       )
       .join('');
   $('paper').innerHTML = html + refs();
+  if (!standalone && a.binding?.conflicts?.length) {
+    const banner = document.createElement('details');
+    banner.innerHTML =
+      '<summary>Calendar changed · kept your edits to ' +
+      esc(a.binding.conflicts.join(', ')) +
+      '</summary><pre>' +
+      esc(JSON.stringify(a.binding.base, null, 2)) +
+      '</pre>';
+    $('paper').prepend(banner);
+  }
   if (a.kind === 'sip') setupCalc();
   if (a.kind === 'table') setupData();
   if (standalone) return;
@@ -419,6 +434,7 @@ function render(data) {
 }
 function position() {
   if (standalone || a?.kind !== 'app') return;
+  if (!$('guest')) return;
   const r = $('guest').getBoundingClientRect();
   const y = Math.max(r.y, document.querySelector('header').offsetHeight);
   const bottom = Math.min(r.bottom, document.querySelector('footer').offsetTop);
@@ -431,8 +447,13 @@ addEventListener('resize', () => {
 async function edit(text) {
   if (busy || !text.trim()) return;
   await flush();
+  await savePanes();
   await send('edit', { text });
   $('revise').querySelector('input').value = '';
+}
+const panes = new Map();
+async function savePanes() {
+  for (const flushPane of panes.values()) await flushPane();
 }
 if (standalone) {
   render({
@@ -564,7 +585,7 @@ function drawTabs(tabs) {
           '</button>',
       )
       .join('') +
-    '<button data-cmd="pin">Pin</button><button data-cmd="rename">Rename</button><button data-cmd="close">Close tab</button><button data-cmd="zip">Export ZIP</button>' +
+    '<button data-cmd="compose">Edit</button><button data-cmd="pin">Pin</button><button data-cmd="rename">Rename</button><button data-cmd="close">Close tab</button><button data-cmd="zip">Export ZIP</button>' +
     (tabs.length > 1
       ? '<select aria-label="Compare side by side" id="splitDoc"><option value="">Split view</option>' +
         tabs
@@ -584,6 +605,13 @@ function drawTabs(tabs) {
     try {
       const { doc, cmd } = e.target.dataset;
       if (busy || saving) return say('Wait for the current edit to finish.');
+      if (!doc && !cmd) return;
+      await savePanes();
+      if (cmd === 'compose') {
+        if (panes.has(a.id)) return send('switch', { target: a.id });
+        if (a.kind === 'app') await send('bounds', { rect: { x: 0, y: 0, width: 0, height: 0 } });
+        return compose($('paper'), a);
+      }
       if (doc && doc !== a.id) await send('switch', { target: doc });
       if (cmd === 'pin') await update({ pin: a.id });
       if (cmd === 'zip') say('Saved ' + (await send('collectionExport')));
@@ -611,29 +639,114 @@ function drawTabs(tabs) {
     const id = e.target.value,
       box = $('otherDoc');
     try {
+      await savePanes();
+      for (const key of panes.keys()) if (key !== a.id) panes.delete(key);
       const x = id && (await send('split', { target: id }));
       box.hidden = !x;
       document.querySelector('main').classList.toggle('divided', !!x);
-      if (x)
-        box.innerHTML =
-          '<small>REFERENCE · V' +
-          x.version +
-          '</small><h2>' +
-          esc(x.title) +
-          '</h2><p>' +
-          esc(
-            x.body ||
-              (x.params
-                ? JSON.stringify(x.params, null, 2)
-                : x.kind === 'app'
-                  ? 'Switch tabs for the interactive preview.'
-                  : ''),
-          ) +
-          '</p>' +
-          (x.table ? table(x.table) : '');
+      if (x) compose(box, x);
       window.dispatchEvent(new Event('resize'));
     } catch (e) {
       error(e);
     }
   };
+}
+function compose(box, doc) {
+  const app = doc.kind === 'app',
+    project = activeProject;
+  box.dataset.theme = doc.theme || 'ocean';
+  box.innerHTML =
+    '<h2>' +
+    esc(doc.title) +
+    '</h2><div class="composer"><div class="actions"><button data-save>Save</button><button data-preview>Preview</button><select aria-label="Accent"><option value="ocean">Ocean</option><option value="mint">Mint</option><option value="violet">Violet</option></select><small role="status"></small></div>' +
+    (app
+      ? ''
+      : '<div class="actions"><button data-prefix="## ">Heading</button><button data-prefix="**">Bold</button><button data-prefix="- ">List</button></div>') +
+    '<textarea aria-label="' +
+    (app ? 'Application HTML' : 'Document text') +
+    '"></textarea><div class="table"></div></div>';
+  const get = (s) => box.querySelector(s),
+    area = get('textarea'),
+    status = get('small'),
+    theme = get('select');
+  area.value = app ? doc.html : doc.body || '';
+  theme.value = box.dataset.theme;
+  status.textContent = 'v' + doc.version;
+  let dirty = false,
+    delay,
+    chain = Promise.resolve();
+  const grid = get('.table');
+  if (doc.table) {
+    const table = document.createElement('table');
+    function row(values) {
+      const tr = table.insertRow();
+      for (const value of values) {
+        const input = document.createElement('input');
+        input.value = value;
+        input.setAttribute('aria-label', 'Row ' + table.rows.length + ' column ' + (tr.cells.length + 1));
+        tr.insertCell().append(input);
+      }
+    }
+    doc.table.forEach(row);
+    const add = document.createElement('button');
+    add.textContent = '+ Add row';
+    add.onclick = () => {
+      if (table.rows.length < 2001) {
+        row(doc.table[0].map(() => ''));
+        changed();
+      }
+    };
+    grid.append(table, add);
+  }
+  function flushPane() {
+    clearTimeout(delay);
+    chain = chain
+      .catch(() => {})
+      .then(async () => {
+        if (!dirty || !box.contains(area)) return;
+        dirty = false;
+        const patch = { theme: theme.value, [app ? 'html' : 'body']: area.value };
+        if (doc.table)
+          patch.table = Array.from(grid.querySelectorAll('tr'), (tr) =>
+            Array.from(tr.querySelectorAll('input'), (x) => x.value),
+          );
+        try {
+          const result = await send('revisePane', { project, target: doc.id, expected: doc.version, patch });
+          Object.assign(doc, patch, { version: result.version });
+          if (doc === a) versions(result.versions);
+          status.textContent = 'Saved · v' + doc.version;
+        } catch (e) {
+          dirty = true;
+          status.textContent = 'Unsaved';
+          throw e;
+        }
+      });
+    return chain;
+  }
+  panes.set(doc.id, flushPane);
+  function changed() {
+    dirty = true;
+    status.textContent = 'Editing…';
+    box.dataset.theme = theme.value;
+    clearTimeout(delay);
+    delay = setTimeout(() => flushPane().catch(error), 850);
+  }
+  get('.composer').oninput = changed;
+  for (const b of box.querySelectorAll('[data-prefix]'))
+    b.onclick = () => {
+      const p = b.dataset.prefix;
+      area.setRangeText(
+        p + area.value.slice(area.selectionStart, area.selectionEnd) + (p === '**' ? p : ''),
+        area.selectionStart,
+        area.selectionEnd,
+        'end',
+      );
+      area.focus();
+      changed();
+    };
+  get('[data-save]').onclick = () => flushPane().catch(error);
+  get('[data-preview]').onclick = () =>
+    savePanes()
+      .then(() => send('switch', { target: doc.id }))
+      .catch(error);
 }

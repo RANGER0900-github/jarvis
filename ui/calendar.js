@@ -86,10 +86,11 @@
   }
   async function refresh(select) {
     const id = ++request;
-    const base = focus.slice(0, 4) + '-01-01';
+    const full = filter || view === 'Year' || view === 'Agenda';
+    const base = full ? focus.slice(0, 4) + '-01-01' : focus.slice(0, 7) + '-01';
     const next = await call('list', {
-      from: shift(base, -42),
-      to: shift(month(base, 12), 42),
+      from: shift(base, full ? -42 : -8),
+      to: shift(month(base, full ? 12 : 1), full ? 42 : 14),
       query: filter,
     });
     if (id !== request || !root.open) return;
@@ -138,7 +139,20 @@
     const events = data.events
       .map((e, i) => ({ ...e, index: i }))
       .filter((e) => !category || category === e.category);
-    const daily = (d) => events.filter((e) => e.occurrence <= d && (e.occurrence === d || e.through >= d));
+    const days = new Map(),
+      spans = [];
+    for (const e of events) {
+      if (e.through > e.occurrence) {
+        spans.push(e);
+        continue;
+      }
+      if (!days.has(e.occurrence)) days.set(e.occurrence, []);
+      days.get(e.occurrence).push(e);
+    }
+    const daily = (d) => [
+      ...spans.filter((e) => e.occurrence <= d && e.through >= d),
+      ...(days.get(d) || []),
+    ];
     const selected = (d) => (d === today() ? ' current' : '') + (d === focus ? ' selected' : '');
     const mode = filter ? 'Agenda' : view;
     by('calHeading').textContent =
@@ -307,6 +321,9 @@
         field('duration', 'Minutes', e.duration || 60, 'number', 'min="1"'),
       ) +
       field('zone', 'Time zone', e.zone || data.zone) +
+      '<label>Repeated clock time<select name="fold"><option value="">Ask if ambiguous</option>' +
+      options(['earlier', 'later'], e.fold) +
+      '</select></label>' +
       pair(
         '<label>Repeat<select name="repeat">' +
           options(['none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly', 'lastFriday'], e.repeat) +
@@ -314,6 +331,8 @@
         field('interval', 'Every', e.interval || 1, 'number', 'min="1"'),
       ) +
       field('until', 'Repeat until', e.until, 'date') +
+      field('count', 'Or number of occurrences', e.count || '', 'number', 'min="1" max="10000"') +
+      field('weekdays', 'Weekly days · Mon 1 to Sun 7', (e.weekdays || []).join(',')) +
       field('location', 'Location', e.location) +
       field('category', 'Calendar', e.category || 'Personal', 'text', 'list="calCats"') +
       '<datalist id="calCats">' +
@@ -377,7 +396,9 @@
         ' · ' +
         esc(e.location || e.category) +
         '</p>' +
-        (!e.single && e.repeat !== 'none' ? b('one', 'Edit this occurrence') : '');
+        (!e.single && e.repeat !== 'none'
+          ? b('one', 'Edit this occurrence') + b('future', 'Edit this and future')
+          : '');
       by('calPhoto').after(hero);
     }
     const f = by('eventForm');
@@ -469,6 +490,7 @@
       task: !!v.task,
       done: !!v.done,
       checklist: [...active.checklist, ...(extra ? [{ text: extra, done: false }] : [])],
+      weekdays: v.weekdays?.trim() ? v.weekdays.split(',').map(Number) : [],
       alerts: v.alerts.trim() === 'auto' ? undefined : v.alerts.trim() ? v.alerts.split(',').map(Number) : [],
       links: v.links
         .split('\n')
@@ -494,7 +516,19 @@
       '<div id="calImport"></div><div class="calLabel">Encrypted backup</div><input id="calPassword" type="password" placeholder="12+ character passphrase">' +
       b('backup', 'Back up') +
       b('restore', 'Merge backup') +
-      '<p>Backup includes calendar files. Back up linked Studio projects separately.</p>';
+      '<p>Includes active files and linked documents in this project.</p><label><input type="checkbox" id="wholeStudio"> Include all current Studio documents</label><div class="calLabel">Recently deleted · 30 days</div>' +
+      data.trash
+        .map(
+          (x, i) =>
+            '<p>' +
+            esc(x.title) +
+            ' · ' +
+            esc(x.day) +
+            '</p>' +
+            b('recover', 'Restore', 'data-index="' + i + '"') +
+            b('purge', 'Erase permanently', 'data-index="' + i + '"'),
+        )
+        .join('');
     by('calTheme').onchange = (e) => {
       theme = e.target.value;
       root.dataset.theme = theme;
@@ -505,6 +539,13 @@
   async function action(op, el) {
     const i = Number(el?.dataset.index),
       v = el?.dataset.value;
+    if (op === 'recover' || op === 'purge') {
+      const row = data.trash[i];
+      if (op === 'purge' && !confirm('Permanently erase ' + row.title + '?')) return;
+      await call(op, { id: row.id, rev: row.rev });
+      await refresh();
+      return tools();
+    }
     if (op === 'exit') {
       root.close();
       return;
@@ -524,16 +565,17 @@
         ? month(focus, n * (view === 'Year' ? 12 : 1))
         : shift(focus, n * (view === 'Day' ? 1 : 7));
     }
-    if (op === 'one') {
+    if (op === 'one' || op === 'future') {
       const occ = active.occurrence;
       edit({
         ...active,
         day: occ,
         end: shift(occ, Math.round((dt(active.end) - dt(active.day)) / 86400000)),
         single: true,
+        future: op === 'future',
       });
-      by('eventForm').elements.repeat.disabled = true;
-      notify('Only this date will change.');
+      by('eventForm').elements.repeat.disabled = op === 'one';
+      notify(op === 'one' ? 'Only this date will change.' : 'Earlier occurrences will stay unchanged.');
       return;
     }
     if (op === 'save' || op === 'remove' || op === 'skip') {
@@ -541,11 +583,11 @@
       const e = op === 'remove' ? active : value();
       if (op === 'skip') e.except = [...e.except, e.occurrence];
       if (active.single && op === 'save') {
-        const saved = await call('split', { id: e.id, event: e });
+        const saved = await call('split', { id: e.id, event: e, future: e.future });
         focus = saved.day;
         last = null;
         await refresh();
-        return notify('Updated this occurrence only.');
+        return notify(e.future ? 'Updated this and future occurrences.' : 'Updated this occurrence only.');
       }
       last = await call(op === 'remove' ? 'remove' : 'save', { event: e });
       focus = e.day;
@@ -656,7 +698,7 @@
       return notify(n + ' events added · ' + (importing.length - n) + ' already saved');
     }
     if (['backup', 'restore', 'export'].includes(op)) {
-      const saved = await call(op, { password: by('calPassword').value });
+      const saved = await call(op, { password: by('calPassword').value, whole: by('wholeStudio').checked });
       if (op !== 'restore') return notify(saved ? 'Saved' : 'Cancelled');
     }
     await refresh();

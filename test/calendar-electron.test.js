@@ -127,6 +127,13 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
     await studio.waitForSelector('#otherDoc h2');
     if (process.env.JARVIS_JOB_SHOTS)
       await studio.screenshot({ path: path.join(process.env.JARVIS_JOB_SHOTS, 'collection.png') });
+    await studio.fill('#otherDoc textarea', 'Keep my preparation notes');
+    await studio.click('#otherDoc [data-save]');
+    await studio.waitForSelector('#otherDoc small:text("Saved")', { timeout: 6000 });
+    await studio.click('[data-cmd=compose]');
+    await studio.fill('#paper .composer input:first-of-type >> nth=2', 'Custom milestone');
+    await studio.click('#paper [data-save]');
+    await studio.waitForSelector('#paper small:text("Saved")', { timeout: 6000 });
     await studio.click('[data-doc]:first-child');
     await app.close();
     await start();

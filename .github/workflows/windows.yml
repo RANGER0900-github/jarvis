@@ -44,7 +44,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js test/recovery.test.js test/calendar.test.js
+      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js test/recovery.test.js test/calendar.test.js test/connected.test.js
   windows:
     outputs:
       tag: ${{ steps.bundle.outputs.tag }}
@@ -81,13 +81,14 @@ jobs:
       - run: node test/autonomy-benchmark.js
       - run: node test/recovery-benchmark.js
       - run: node test/calendar-benchmark.js --quick
+      - run: node test/connected-stress.js --quick
       - name: Stress-test MCP routing and recovery
         run: node --test test/mcp-stress.js
       - name: Test setup, Windows key storage, sample playback and compact panel
         env:
           JARVIS_ELECTRON_TEST: "1"
           JARVIS_JOB_SHOTS: screenshots
-        run: node --test --test-concurrency=1 test/setup-electron.test.js test/jobs-electron.test.js test/calendar-electron.test.js test/mcp-electron.test.js test/memory-electron.test.js
+        run: node --test --test-concurrency=1 test/setup-electron.test.js test/jobs-electron.test.js test/calendar-electron.test.js test/studio-electron.test.js test/mcp-electron.test.js test/memory-electron.test.js
       - name: Show test results on mobile
         if: always()
         shell: pwsh
