@@ -134,6 +134,7 @@ test('migrated revision content is encrypted and refresh only changes generated 
     base = templates(e)[2];
   const old = new Library({ ...workspace, studioVault: null });
   const a = old.save({ ...base, event: e.id, binding: { slot: 2, rev: 1, base } });
+  assert.notEqual(a.table, a.binding.base.table);
   assert(fs.readFileSync(l.file(a.id)).includes(e.title));
   const doc = l.select(a.id);
   assert(!fs.readFileSync(l.file(a.id)).includes(e.title));
@@ -241,4 +242,47 @@ test('future edits split a counted weekly series and DST fold requires a choice'
   assert.throws(() => normalize(fall), /twice/);
   const instant = (fold) => between(normalize({ ...fall, fold }), fall.day, fall.day)[0].start;
   assert.equal(instant('later') - instant('earlier'), 3600000);
+});
+test('one research dependency supplies traceable evidence to both downstream documents', async (t) => {
+  const { workspace, l } = fixture(t);
+  const flows = require('../src/flows');
+  let calls = 0;
+  t.mock.method(flows, 'run', async (item, ctx) => {
+    if (item.op === 'research') {
+      calls++;
+      return ctx.library.save({
+        kind: 'research',
+        sources: [{ title: 'Dataset', url: 'https://example.org', excerpt: 'Sample fact' }],
+      });
+    }
+    assert.match(item.query, /Sample fact/);
+    ctx.library.save({ kind: 'report', body: 'Sample fact [1]' });
+  });
+  const { parse, run } = require('../src/collection');
+  const batch = parse('Research transit and create a report and a guide');
+  const ctx = {
+    workspace,
+    library: l,
+    settings: { projectTools: true, research: true },
+    stage() {},
+    show() {},
+    signal: AbortSignal.timeout(5000),
+  };
+  const result = await run(batch, ctx);
+  assert.equal(result.status, 'verified');
+  assert.equal(calls, 1);
+  for (const doc of result.artifacts.slice(1)) {
+    const saved = l.select(doc.id);
+    assert.equal(saved.derivedFrom.id, result.artifacts[0].id);
+    assert.equal(saved.sources[0].title, 'Dataset');
+  }
+  ctx.settings.research = false;
+  await assert.rejects(run(batch, ctx), /research/i);
+});
+test('event notes and link changes do not remove a snoozed alarm', (t) => {
+  const { c } = fixture(t);
+  const e = c.save({ ...sample, alerts: [] });
+  c.snooze(e.id, e.day, 1);
+  c.save({ ...e, notes: 'Bring a pen' });
+  assert.equal(c.poll(Date.now() + 61000, true).length, 1);
 });

@@ -26,3 +26,7 @@ Before installing, quit from the tray and back up the full Jarvis profile in %AP
 ## Validation
 
 Use Node 24 and run npm ci, npm test, node test/calendar-benchmark.js and node test/connected-stress.js. The Windows workflow runs shorter stress passes and exercises the Electron interface with disposable profiles. The full stress checks use parameterized utterances, simulated reminders and weekly recurrence comparisons. They do not measure live microphone or physical desktop notification delivery.
+
+Try “Research public transit in Toronto and create a report and a guide” with research and an eligible chat provider enabled. The source document is saved first. Dependent drafts receive numbered excerpts and retain a link to the source revision. Check the linked pages for accuracy. A citation number check alone cannot establish that a statement is true.
+
+For the longer local storage tests run `node test/connected-storage-stress.js` and `node test/connected-storage-stress.js backup` separately. They use temporary projects, randomized file bytes and a simulated provider. No credentials are needed.

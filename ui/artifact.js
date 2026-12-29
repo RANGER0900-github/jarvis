@@ -303,7 +303,12 @@ function setupData() {
   $('metric').value = '1';
   const update = () => {
     const rows = data.filter((row) => row.join(' ').toLowerCase().includes($('filter').value.toLowerCase()));
-    const numbers = rows.map((row) => Number(String(row[$('metric').value]).replace(/[,₹$%]/g, '')));
+    const numbers = rows.map((row) => {
+      const raw = String(row[$('metric').value] ?? '')
+        .replace(/[,₹$%]/g, '')
+        .trim();
+      return raw ? Number(raw) : NaN;
+    });
     $('plot').hidden = !rows.length || numbers.some((n) => !Number.isFinite(n));
     if (!$('plot').hidden)
       graph(
@@ -669,6 +674,11 @@ function compose(box, doc) {
     area = get('textarea'),
     status = get('small'),
     theme = get('select');
+  area.placeholder = app
+    ? 'Edit the isolated application HTML'
+    : doc.table
+      ? 'Add notes or describe the table…'
+      : 'Start writing…';
   area.value = app ? doc.html : doc.body || '';
   theme.value = box.dataset.theme;
   status.textContent = 'v' + doc.version;
@@ -714,7 +724,7 @@ function compose(box, doc) {
           const result = await send('revisePane', { project, target: doc.id, expected: doc.version, patch });
           Object.assign(doc, patch, { version: result.version });
           if (doc === a) versions(result.versions);
-          status.textContent = 'Saved · v' + doc.version;
+          status.textContent = dirty ? 'Editing…' : 'Saved · v' + doc.version;
         } catch (e) {
           dirty = true;
           status.textContent = 'Unsaved';

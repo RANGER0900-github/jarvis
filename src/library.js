@@ -341,6 +341,8 @@ class Library {
       at: Date.now(),
       version: (last?.version || 0) + 1,
     };
+    // Keep the comparison snapshot separate from the editable document tree.
+    if (a.binding) a.binding = structuredClone(a.binding);
     if (hasSecret(JSON.stringify(a))) throw Error('Remove credentials before saving an artifact.');
     if (Buffer.byteLength(JSON.stringify(a)) > 1800000)
       throw Error('Artifact exceeds the project size limit.');

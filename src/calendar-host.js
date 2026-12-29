@@ -414,13 +414,23 @@ function service(context) {
       check();
       for (const id of new Set(events.filter((e) => e.artifacts.length).map((e) => e.id)))
         sync(c.events.get(id));
+      const items = s.projectTools && l ? l.list() : [];
+      const latest = new Map(items.map((d) => [d.id, d]));
+      for (const row of events)
+        for (const ref of row.artifacts) {
+          const doc = ref.project === l?.workspace.active && latest.get(ref.id);
+          if (doc) {
+            ref.version = doc.version;
+            ref.title = doc.title;
+          }
+        }
       return {
         events,
         trash: [...get().events.values()]
           .filter((x) => x.deleted && !x.legacy)
           .map(({ id, title, rev, day }) => ({ id, title, rev, day })),
         project: l?.workspace.active,
-        items: s.projectTools && l ? l.list() : [],
+        items,
         theme: c.meta('theme') || 'Dark',
         brief: c.meta('brief') === 'on',
         speech: c.meta('speech') === 'on',
@@ -606,6 +616,7 @@ function service(context) {
       return c.events.size - before;
     }
     if (['export', 'backup', 'download'].includes(a.op)) {
+      const project = a.op === 'backup' && s.projectTools && l ? l.workspace.active : null;
       const file = a.op === 'download' ? c.file(a.id) : null;
       const bytes = file
         ? Buffer.from(file.data, 'base64')
@@ -635,6 +646,10 @@ function service(context) {
       });
       if (target.canceled) return;
       check('files');
+      if (project) {
+        check('projectTools');
+        if (l.workspace.active !== project) throw Error('Project changed. Start the backup again.');
+      }
       fs.writeFileSync(target.filePath, bytes, { flag: 'wx', flush: true });
       if (!fs.readFileSync(target.filePath).equals(bytes)) throw Error('Export readback failed.');
       return true;

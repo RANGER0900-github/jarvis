@@ -295,8 +295,28 @@ class Calendar {
       const check = decrypt(this.key, this.db.prepare('SELECT body FROM events WHERE id=?').get(e.id).body);
       if (JSON.stringify(check) !== JSON.stringify(e)) throw Error('Calendar verification failed.');
       this.index(e);
-      if (old) this.db.prepare('DELETE FROM alarms WHERE id LIKE ? AND due>=0').run(e.id + ':%');
-      this.schedule(e);
+      const timing = [
+        'deleted',
+        'done',
+        'day',
+        'time',
+        'zone',
+        'fold',
+        'repeat',
+        'interval',
+        'weekdays',
+        'count',
+        'except',
+        'until',
+        'alerts',
+      ];
+      if (!old || timing.some((k) => JSON.stringify(old[k]) !== JSON.stringify(e[k]))) {
+        if (old) {
+          this.db.prepare('DELETE FROM claims WHERE id LIKE ?').run(e.id + ':%');
+          this.db.prepare('DELETE FROM alarms WHERE id LIKE ? AND due>=0').run(e.id + ':%');
+        }
+        this.schedule(e);
+      }
       return e;
     });
   }
@@ -439,10 +459,12 @@ class Calendar {
     const match = this.db.prepare('SELECT id FROM hashes WHERE digest=?').get(digest);
     if (match) return { id: match.id, name, image };
     const id = randomUUID();
-    this.db
-      .prepare('INSERT INTO files VALUES(?,?)')
-      .run(id, encrypt(this.key, { data: data.toString('base64'), name, image }));
-    this.db.prepare('INSERT INTO hashes VALUES(?,?)').run(digest, id);
+    this.atomic(() => {
+      this.db
+        .prepare('INSERT INTO files VALUES(?,?)')
+        .run(id, encrypt(this.key, { data: data.toString('base64'), name, image }));
+      this.db.prepare('INSERT INTO hashes VALUES(?,?)').run(digest, id);
+    });
     return { id, name, image };
   }
   file(id) {
@@ -507,12 +529,19 @@ class Calendar {
   restore(bytes, password, replace = false) {
     const { data } = this.inspect(bytes, password);
     return this.atomic(() => {
-      const refs = new Set(data.events.flatMap((e) => e.files.map((f) => f.id)));
+      const incoming = data.events.filter(
+        (e) => replace || !this.events.has(e.id) || this.events.get(e.id).deleted,
+      );
+      const refs = new Set(incoming.flatMap((e) => e.files.map((f) => f.id)));
       for (const [id, file] of data.files)
         if (refs.has(id)) {
           const old = this.db.prepare('SELECT body FROM files WHERE id=?').get(id);
           if (old && decrypt(this.key, old.body).data !== file.data) throw Error('Attachment conflict.');
-          if (!old) this.db.prepare('INSERT INTO files VALUES(?,?)').run(id, encrypt(this.key, file));
+          if (!old) {
+            const digest = createHash('sha256').update(Buffer.from(file.data, 'base64')).digest('hex');
+            this.db.prepare('INSERT INTO files VALUES(?,?)').run(id, encrypt(this.key, file));
+            this.db.prepare('INSERT OR IGNORE INTO hashes VALUES(?,?)').run(digest, id);
+          }
         }
       for (const e of data.events) {
         const old = this.events.get(e.id);

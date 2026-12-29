@@ -28,7 +28,7 @@ function safeRead(s) {
 function locks(s, j) {
   const d = s.data,
     type = d.scope;
-  if (type === 'calendar') return ['calendar'];
+  if (type === 'calendar') return ['calendar', 'project'];
   if (type === 'collection') return ['project'];
   if (s.tool === 'send') return ['messaging'];
   if (s.tool === 'mcp' && !safeRead(s)) return ['mcp-write'];
