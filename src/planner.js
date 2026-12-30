@@ -105,6 +105,7 @@ function missing(t) {
 }
 function isMulti(raw) {
   const q = clean(raw);
+  if (require('./conditions').matches(q)) return true;
   const web = require('./web-tools').parse(q);
   if (web?.op === 'channel' || web?.shared) return false;
   const win = require('./windows-settings');
@@ -139,7 +140,16 @@ function build(raw, settings = {}, mcp) {
     tail = [id];
     return id;
   };
-  const clauses = /^mcp [\w.-]+\/[\w.-]+\s+\{/i.test(q) ? [{ text: q }] : parts(q);
+  const guard = require('./conditions');
+  if (guard.matches(q)) {
+    const rule = guard.parse(q, settings);
+    if (rule) add('command', 'Checking the condition', { rule, scope: 'condition' });
+    else
+      add('clarify', 'Review the condition', {
+        reason: 'Specify a numeric threshold and one supported local action per outcome.',
+      });
+  }
+  const clauses = steps.length ? [] : /^mcp [\w.-]+\/[\w.-]+\s+\{/i.test(q) ? [{ text: q }] : parts(q);
   const ends = new Set();
   let launches = 0;
   for (const part of clauses) {

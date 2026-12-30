@@ -1,6 +1,8 @@
 # Jarvis for Windows
 
-**[Jarvis 8.1 · Connected Calendar and Studio](docs/connected.md)** · Development preview
+**[Jarvis 8.2 · Universal Intelligence](docs/objectives.md)** · Development preview
+
+**[Jarvis 8.1 · Connected Calendar and Studio](docs/connected.md)**
 
 **[Jarvis 8.0 · Calendar and Multi-Artifact Studio](docs/calendar.md)** · [Windows preview](https://github.com/RANGER0900-github/jarvis/releases/tag/v8.0.0) · [Watch the demo](https://github.com/RANGER0900-github/jarvis/releases/download/v8.0.0/Jarvis-8.0-Calendar.mp4)
 

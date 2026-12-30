@@ -239,6 +239,14 @@ function parse(input, now = new Date()) {
     )
   )
     return { op: 'extract' };
+  const keep = q.match(
+    /^((?:move|shift|reschedule) .+?) (?:and keep (?:my |the |its )?checklist unchanged|without changing (?:my |the |its )?checklist)$/i,
+  );
+  if (keep) {
+    const action = parse(keep[1], now);
+    if (['move', 'moveDate'].includes(action?.op)) return action;
+    return;
+  }
   const move = q.match(/^(?:move|shift|reschedule) (?:my |the )?(.+?) to (.+)$/i);
   if (move && !/\b(?:then|and|aur|phir|earlier|later|back|ahead)\b/i.test(q)) {
     const matches = require('chrono-node').en.GB.parse(dayFirst(move[2]), now, { forwardDate: true });
@@ -461,6 +469,7 @@ function propose(c, now = D.local()) {
     end = now.plus({ days: 6 }).toISODate();
   const scratch = Object.create(c);
   scratch.events = new Map(c.events);
+  scratch.rangeIndex = null;
   const priority = { High: 3, Normal: 2, Low: 1 };
   const tasks = [...scratch.events.values()]
     .filter((e) => !e.deleted && e.task && !e.done && !e.time && e.repeat === 'none' && e.day <= end)
@@ -475,6 +484,7 @@ function propose(c, now = D.local()) {
       if (!time) continue;
       const x = { ...v, day, end: day, time, zone: zone() };
       scratch.events.set(x.id, x);
+      scratch.rangeIndex?.update(null, x);
       result.push(x);
       break;
     }

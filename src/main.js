@@ -2979,6 +2979,11 @@ function init() {
     library = models.library = new Library(workspace);
     library.vault = vault;
     studio = new Studio({
+      linked: (a) => {
+        const result = calendar.linked(a);
+        if (a.op !== 'linkedPreview') send(main, 'calendarChanged', {});
+        return result;
+      },
       lib: library,
       models,
       browser,

@@ -334,6 +334,26 @@ class Studio {
         };
       }
       if (!a || !match) throw Error('Reopen the latest version.');
+      if (['linkedPreview', 'linkedApply', 'linkedUndo'].includes(op)) {
+        enabled(s, 'calendar');
+        enabled(s, 'projectTools');
+        if (this.busy() || !a.event || arg.project !== l.workspace.active || l.workspace.private)
+          throw Error('Reopen the linked project after the current task.');
+        const key = [arg.project, a.id, a.version, a.event].join('/');
+        if (op === 'linkedPreview') {
+          const preview = this.linked(arg);
+          this.previewKey = key + '/' + preview.rev;
+          return { ...preview, undo: this.undoKey === this.previewKey };
+        }
+        if (this.previewKey !== key + '/' + arg.rev) throw Error('Preview the event first.');
+        const rev = this.linked({ ...arg, allowed: this.undoKey === this.previewKey });
+        this.previewKey = null;
+        const updated = l.select(a.id);
+        this.undoKey =
+          op === 'linkedApply' ? [arg.project, a.id, updated.version, a.event, rev].join('/') : null;
+        await this.show(updated);
+        return rev;
+      }
       if (['switch', 'split', 'tabs', 'rename', 'collectionExport'].includes(op)) {
         enabled(s, 'projectTools');
         if (this.busy()) throw Error('Finish the current request first.');

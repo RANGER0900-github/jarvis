@@ -344,7 +344,11 @@ function render(data) {
   a = data.artifact;
   activeProject = data.project;
   $('paper').dataset.theme = a.theme || 'ocean';
-  if (!standalone) panes.clear();
+  if (!standalone) {
+    panes.clear();
+    $('linked').hidden = !a.event || a.kind === 'app';
+    $('eventChanges').close();
+  }
   if (!standalone && data.tabs) {
     $('otherDoc').hidden = true;
     document.querySelector('main').classList.remove('divided');
@@ -760,3 +764,122 @@ function compose(box, doc) {
       .then(() => send('switch', { target: doc.id }))
       .catch(error);
 }
+
+if (!standalone)
+  $('linked').onclick = async () => {
+    try {
+      await savePanes();
+      const dialog = $('eventChanges'),
+        project = activeProject;
+      const { current, suggested, rev, event, zone, undo, conflicts } = await send('linkedPreview', {
+        project,
+      });
+      const labels = {
+        day: 'Start date',
+        end: 'End date',
+        time: 'Local time',
+        duration: 'Duration in minutes',
+        alerts: 'Reminder minutes before event, separated by commas',
+        checklist: 'Tasks · one per line, [x] for done',
+      };
+      const format = (k, v) =>
+        k === 'checklist'
+          ? v.map((x) => (x.done ? '[x] ' : '[ ] ') + x.text).join('\n')
+          : k === 'alerts'
+            ? v.join(', ')
+            : String(v);
+      dialog.innerHTML =
+        '<h2>Review calendar changes</h2><p>' +
+        esc(current.title) +
+        ' · ' +
+        esc(zone) +
+        ' · v' +
+        rev +
+        '</p>' +
+        (conflicts.length ? '<p>Review overlapping edits · ' + esc(conflicts.join(', ')) + '</p>' : '') +
+        Object.keys(current)
+          .map((k) => {
+            const before = format(k, current[k]),
+              after = format(k, suggested[k] ?? current[k]);
+            const type = ['end', 'day'].includes(k)
+              ? 'date'
+              : k === 'time'
+                ? 'time'
+                : k === 'duration'
+                  ? 'number'
+                  : 'text';
+            return (
+              '<section><label><input type="checkbox" data-select="' +
+              k +
+              '"> ' +
+              esc(labels[k] || k) +
+              ' </label><small>Current · ' +
+              esc(before || 'Empty') +
+              '</small>' +
+              (['notes', 'checklist'].includes(k)
+                ? '<textarea rows="4" aria-label="' +
+                  k +
+                  '" data-field="' +
+                  k +
+                  '">' +
+                  esc(after) +
+                  '</textarea>'
+                : '<input aria-label="' +
+                  k +
+                  '" data-field="' +
+                  k +
+                  '" type="' +
+                  type +
+                  '" value="' +
+                  esc(after) +
+                  '">') +
+              '</section>'
+            );
+          })
+          .join('') +
+        '<footer><span role="status"></span><button id="discardLink">Cancel</button>' +
+        (undo ? '<button id="undoLink">Undo last edit</button>' : '') +
+        '<button id="applyLink">Apply selected</button></footer>';
+      const apply = async (op) => {
+        try {
+          const patch = {};
+          if (op === 'linkedApply')
+            for (const box of dialog.querySelectorAll('[data-select]:checked')) {
+              const k = box.dataset.select,
+                v = dialog.querySelector('[data-field="' + k + '"]').value.trim();
+              if (v === format(k, current[k])) continue;
+              patch[k] =
+                k === 'duration'
+                  ? Number(v)
+                  : k === 'alerts'
+                    ? v
+                      ? v.split(',').map((x) => (x.trim() ? Number(x) : NaN))
+                      : []
+                    : k === 'checklist'
+                      ? v
+                        ? v
+                            .split('\n')
+                            .map((line) => ({
+                              text: line.replace(/^\[[ x]\]\s*/i, '').trim(),
+                              done: /^\[x\]/i.test(line),
+                            }))
+                        : []
+                      : v;
+            }
+          await send(op, { project, event, rev, patch });
+          dialog.close();
+          say(
+            op === 'linkedApply' ? 'Calendar updated · Reopen Calendar here to undo' : 'Calendar edit undone',
+          );
+        } catch (e) {
+          dialog.querySelector('[role=status]').textContent = e.message;
+        }
+      };
+      $('discardLink').onclick = () => dialog.close();
+      $('applyLink').onclick = () => apply('linkedApply');
+      if (undo) $('undoLink').onclick = () => apply('linkedUndo');
+      dialog.showModal();
+    } catch (e) {
+      error(e);
+    }
+  };

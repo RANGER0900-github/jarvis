@@ -84,7 +84,9 @@
       draw();
     };
   }
+  let page = 0;
   async function refresh(select) {
+    page = 0;
     const id = ++request;
     const full = filter || view === 'Year' || view === 'Agenda';
     const base = full ? focus.slice(0, 4) + '-01-01' : focus.slice(0, 7) + '-01';
@@ -107,6 +109,7 @@
       delete next.occurrences;
     }
     data = next;
+    data.events.forEach((e, index) => (e.index = index));
     theme = data.theme;
     root.dataset.theme =
       theme === 'Auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'Light' : 'Dark') : theme;
@@ -148,9 +151,7 @@
     active = null;
     const board = by('calBoard'),
       side = by('calSide');
-    const events = data.events
-      .map((e, i) => ({ ...e, index: i }))
-      .filter((e) => !category || category === e.category);
+    const events = data.events.filter((e) => !category || category === e.category);
     const days = new Map(),
       spans = [];
     for (const e of events) {
@@ -220,10 +221,11 @@
         );
       }
     } else if (mode === 'Agenda') {
-      const list = events.filter((e) => filter || e.occurrence >= focus);
+      const list = events.filter((e) => filter || e.through >= focus);
+      page = Math.max(0, Math.min(page, Math.ceil(list.length / 100) - 1));
       html =
         list
-          .slice(0, 500)
+          .slice(page * 100, (page + 1) * 100)
           .map(
             (e) =>
               '<div class="calLine"><small>' +
@@ -235,6 +237,19 @@
               '</div>',
           )
           .join('') || '<p>No matching activities.</p>';
+      if (list.length > 100)
+        html +=
+          '<nav>' +
+          (page ? b('earlier', 'Previous') : '') +
+          ' ' +
+          (page * 100 + 1) +
+          '–' +
+          Math.min(list.length, (page + 1) * 100) +
+          ' of ' +
+          list.length +
+          ' ' +
+          ((page + 1) * 100 < list.length ? b('later', 'Next') : '') +
+          '</nav>';
     } else {
       const days = mode === 'Day' ? [focus] : Array.from({ length: 7 }, (_, i) => shift(week(focus), i));
       const line = (label, h) =>
@@ -551,6 +566,12 @@
   async function action(op, el) {
     const i = Number(el?.dataset.index),
       v = el?.dataset.value;
+    if (op === 'earlier' || op === 'later') {
+      page += op === 'later' ? 1 : -1;
+      draw();
+      by('calBoard').scrollTop = 0;
+      return;
+    }
     if (op === 'recover' || op === 'purge') {
       const row = data.trash[i];
       if (op === 'purge' && !confirm('Permanently erase ' + row.title + '?')) return;
@@ -813,6 +834,10 @@
   by('openCalendar').onclick = () => open().catch(fail);
   window.jarvis.listen((type, args) => {
     if (type === 'calendar') open(args).catch(fail);
+    if (type === 'calendarChanged' && root.open) {
+      if (active) by('calMessage').textContent = 'Calendar changed in Studio. Reopen before saving.';
+      else refresh().catch(fail);
+    }
     if (type === 'closeCalendar') root.close();
   });
 })();

@@ -390,6 +390,37 @@ class Agent {
     const { signal, check, commit, confirm, stage } = c;
     const p = this.settings,
       d = s.data;
+    let conditional;
+    if (d.rule) {
+      check();
+      if (!p.autonomy) throw wait('Enable autonomous planning to check conditions.');
+      let doc;
+      if (['total', 'price'].includes(d.rule.key)) {
+        if (!d.reference || p.projectTools === false || this.workspace.private)
+          throw wait('Open a project table and repeat the condition.');
+        doc = new Library(this.workspace).data(d.reference.id).at(-1);
+        if (doc?.version !== d.reference.version)
+          throw wait('The source changed. Review the table and repeat the condition.');
+      }
+      const decision = require('./conditions').choose(d.rule, doc);
+      if (!decision)
+        throw wait('Use one two-column row labelled Total or Price with an unambiguous numeric value.');
+      if (!decision.branch)
+        return {
+          text: 'Condition not met. No action taken.',
+          private: true,
+          verified: true,
+          evidence: 'numeric comparison',
+        };
+      stage(decision.yes ? 'Condition met' : 'Using the alternative');
+      const item = plan(decision.branch.text, 'offline', j.language);
+      if (
+        item.scope !== decision.branch.scope ||
+        (item.action?.kind || item.action?.op || item.scope) !== decision.branch.action
+      )
+        throw wait('Review the selected action.');
+      conditional = item;
+    }
     if (s.tool === 'monitor') return require('./watches').start(j, s, c, this.queue);
     if (s.tool === 'plan') {
       const expansion = await require('./autonomy').expand(j, p, this.model(j, s, c), c);
@@ -747,13 +778,14 @@ class Agent {
     }
     let item =
       filled ||
+      conditional ||
       (s.tool === 'research'
         ? { scope: 'studio', op: 'research', title: s.title, query: d.query, format: d.format }
         : contextual(plan(command, p.provider, j.language), command, { library, browser }));
     if (
       j.version === 2 &&
       d.action &&
-      (item.scope !== d.scope || (item.action?.op || item.action?.kind) !== d.action)
+      (item.scope !== d.scope || (item.action?.op || item.action?.kind || item.op || item.scope) !== d.action)
     )
       throw wait('The target action changed. Please revise this step.');
     if (

@@ -137,6 +137,7 @@ function recover(j, automatic) {
 class Scheduler {
   constructor({
     settings,
+    library,
     mcp,
     run,
     store,
@@ -146,7 +147,7 @@ class Scheduler {
     dispose = () => {},
     now = Date.now,
   }) {
-    Object.assign(this, { settings, mcp, run, store, notify, done, blocked, dispose, now });
+    Object.assign(this, { settings, library, mcp, run, store, notify, done, blocked, dispose, now });
     this.jobs = new Map();
     this.active = new Map();
     this.resources = new Set();
@@ -214,8 +215,22 @@ class Scheduler {
     delete j.storageFault;
     this.notify();
   }
-  submit(text, opts = {}) {
+  prepare(text) {
     const j = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
+    const d = j.steps[0].data;
+    if (
+      d.rule &&
+      ['total', 'price'].includes(d.rule.key) &&
+      this.settings.projectTools !== false &&
+      !this.private
+    ) {
+      const doc = this.library?.active;
+      if (doc) d.reference = { id: doc.id, version: doc.version };
+    }
+    return j;
+  }
+  submit(text, opts = {}) {
+    const j = this.prepare(text);
     j.created = this.now();
     if (opts.saved) j.status = 'paused';
     j.saved = !!opts.saved;
@@ -305,7 +320,13 @@ class Scheduler {
     // An unrecognized clause could constrain an earlier action. Require a
     // revision of the workflow before starting any other branch.
     const unclear = j.steps.find((s) => s.tool === 'clarify');
-    if (unclear) {
+    if (unclear && j.scopedClarification) {
+      for (const step of j.steps)
+        if (step.tool === 'clarify') {
+          step.status = 'waiting';
+          step.error = step.data.reason;
+        }
+    } else if (unclear) {
       unclear.status = 'waiting';
       unclear.error = unclear.data.reason;
       j.status = 'waiting';
@@ -633,7 +654,7 @@ class Scheduler {
       delete s.need;
       j.status = 'queued';
     } else if (op === 'edit') {
-      const revised = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
+      const revised = this.prepare(text);
       const past = j.steps.filter(
         (s) =>
           s.tool !== 'plan' &&
@@ -656,6 +677,7 @@ class Scheduler {
       }
       delete j.amendment;
       delete j.watch;
+      j.scopedClarification = revised.scopedClarification;
       j.version = revised.version;
       j.objective = revised.objective;
       j.revision = (j.revision || 0) + 1;

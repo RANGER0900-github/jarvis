@@ -720,3 +720,12 @@ main.divided #paper {
   max-width: 65vw;
   min-width: 230px;
 }
+#eventChanges {background:#121824;color:#eaf2ff;border:1px solid #344460;border-radius:18px;width:min(580px,88vw);max-height:80vh;padding:20px 24px}
+#eventChanges::backdrop {background:#040812bc}
+#eventChanges section {display:grid;gap:6px;padding:10px 0}
+#eventChanges label {text-transform:capitalize;font-weight:600}
+#eventChanges small {white-space:pre-wrap;overflow-wrap:anywhere;color:#abbdda}
+#eventChanges [data-field] {box-sizing:border-box;background:#0b101c;color:inherit;border:1px solid #445674;border-radius:8px;padding:9px;width:100%;font:inherit;color-scheme:dark}
+#eventChanges footer {position:sticky;bottom:-20px;background:#121824;padding:12px 0;height:auto}
+#eventChanges [role=status] {color:#ffbda9;flex:1}
+#applyLink {background:#94edda;color:#092520}

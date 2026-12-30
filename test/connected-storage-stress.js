@@ -44,14 +44,14 @@ async function batch() {
   e.artifacts = [{ id: doc.id, project: workspace.active }];
   doc.table[1][1] = 'manual edit';
   l.save(doc, doc.id, 1);
-  for (let n = 0; n < 10000; n++) {
+  for (let n = 0; n < 25000; n++) {
     e.rev++;
     e.day = '2031-02-' + String(1 + (n % 28)).padStart(2, '0');
     refresh(l, e);
     assert.equal(l.active.table[1][1], 'manual edit');
     assert.equal(l.active.table[3][0], e.day);
   }
-  console.log('10000 linked refreshes preserved edits');
+  console.log('25000 linked refreshes preserved edits');
 }
 function backup() {
   for (let i = 0; i < 1000; i++) {

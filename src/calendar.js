@@ -151,7 +151,7 @@ function occurrence(e, day) {
 }
 // Step through civil dates rather than elapsed hours. Resolve the wall time in
 // the event zone separately so a DST transition never moves a weekly meeting.
-function regular(e, from, to) {
+function regular(e, from, to, clock) {
   const dayMs = 86400000;
   const base = Date.parse(e.day);
   const span = e.time ? Math.ceil(e.duration / 1440) + 1 : (Date.parse(e.end) - base) / dayMs;
@@ -161,7 +161,8 @@ function regular(e, from, to) {
   const rows = [];
   const offset = e.time ? (+e.time.slice(0, 2) * 60 + +e.time.slice(3)) * 60000 : 0;
   const utc = e.zone === 'UTC' || e.zone === 'Etc/UTC';
-  const cutoff = utc ? lower : +date(from, e.zone);
+  const midnight = utc ? null : date(from, e.zone);
+  const cutoff = utc ? lower : +midnight;
   const excluded = new Set(e.except);
   for (
     let t = base + Math.max(0, Math.ceil((lower - span * dayMs - base) / stride)) * stride;
@@ -173,6 +174,31 @@ function regular(e, from, to) {
     let start = t + offset,
       finish = start + (e.time ? e.duration * 60000 : (span + 1) * dayMs);
     if (!utc) {
+      const key = e.zone + '|' + start + '|' + (e.time ? e.duration : 'days' + span);
+      const cached = clock?.get(key);
+      if (cached) {
+        if (cached.finish > cutoff) rows.push({ ...e, ...cached });
+        continue;
+      }
+      // A stable offset can be reused within a day. Around transitions we
+      // always resolve the actual civil time, including skipped wall times.
+      if (clock && e.time && offset + e.duration * 60000 <= dayMs) {
+        const id = 'offset|' + e.zone + '|' + day;
+        let minutes = clock.get(id);
+        if (minutes === undefined) {
+          const zone = midnight.zone;
+          minutes = zone.offset(t - dayMs);
+          if (minutes !== zone.offset(t + 2 * dayMs)) minutes = null;
+          if (clock.size >= 12000) clock.delete(clock.keys().next().value);
+          clock.set(id, minutes);
+        }
+        if (minutes !== null) {
+          start -= minutes * 60000;
+          finish -= minutes * 60000;
+          if (finish > cutoff) rows.push({ ...e, occurrence: day, start, finish, through: day });
+          continue;
+        }
+      }
       const wall = D.fromMillis(start, { zone: 'utc' }).setZone(e.zone, { keepLocalTime: true });
       if (
         !wall.isValid ||
@@ -185,20 +211,23 @@ function regular(e, from, to) {
         ? start + e.duration * 60000
         : +D.fromMillis(finish, { zone: 'utc' }).setZone(e.zone, { keepLocalTime: true });
     }
-    if (finish > cutoff)
-      rows.push({
-        ...e,
-        occurrence: day,
-        start,
-        finish,
-        through: utc
-          ? new Date(finish - 1).toISOString().slice(0, 10)
-          : D.fromMillis(finish - 1, { zone: e.zone }).toISODate(),
-      });
+    const row = {
+      occurrence: day,
+      start,
+      finish,
+      through: utc
+        ? new Date(finish - 1).toISOString().slice(0, 10)
+        : D.fromMillis(finish - 1, { zone: e.zone }).toISODate(),
+    };
+    if (!utc && clock) {
+      if (clock.size >= 12000) clock.delete(clock.keys().next().value);
+      clock.set(e.zone + '|' + (t + offset) + '|' + (e.time ? e.duration : 'days' + span), row);
+    }
+    if (finish > cutoff) rows.push({ ...e, ...row });
   }
   return rows;
 }
-function between(e, from, to) {
+function between(e, from, to, clock) {
   if (e.day > to) return [];
   if (e.repeat === 'none')
     return e.end < from && (!e.time || +date(from, e.zone) >= occurrence(e, e.day).finish)
@@ -212,7 +241,7 @@ function between(e, from, to) {
     Number.isInteger(e.interval) &&
     e.interval > 0
   )
-    return regular(e, from, to);
+    return regular(e, from, to, clock);
   const a = date(e.day, e.zone),
     start = date(from, e.zone).minus({
       days: e.time ? Math.ceil(e.duration / 1440) : Math.round(date(e.end, e.zone).diff(a, 'days').days),
@@ -273,6 +302,7 @@ class Calendar {
     this.cache = new Map();
     this.keys = new Map();
     this.repeats = new Set();
+    this.trash = new Map();
     for (const row of this.db.prepare('SELECT * FROM events').iterate()) {
       const e = decrypt(this.key, row.body);
       if (e.id !== row.id) throw Error('Calendar record mismatch.');
@@ -298,6 +328,9 @@ class Calendar {
     this.changed?.add(e.id);
     const old = this.events.get(e.id);
     if (old && this.keys.get(this.keyOf(old)) === old.id) this.keys.delete(this.keyOf(old));
+    this.rangeIndex?.update(old, e);
+    if (e.deleted) this.trash.set(e.id, e);
+    else this.trash.delete(e.id);
     this.events.set(e.id, e);
     if (!e.deleted) this.keys.set(this.keyOf(e), e.id);
     if (e.repeat !== 'none' && !e.deleted) this.repeats.add(e.id);
@@ -318,6 +351,8 @@ class Calendar {
     } catch (e) {
       if (this.db.isTransaction) this.db.exec('ROLLBACK');
       for (const [id, old] of this.tx) old ? this.events.set(id, old) : this.events.delete(id);
+      this.trash.clear();
+      this.rangeIndex = null;
       this.keys.clear();
       this.repeats.clear();
       for (const v of this.events.values()) this.index(v);
@@ -425,7 +460,8 @@ class Calendar {
     const expansions = new Map();
     const out = [],
       cutoff = date(from).minus({ days: 367 }).toISODate();
-    for (const e of this.events.values()) {
+    this.rangeIndex ??= new (require('./calendar-index'))(this.events.values());
+    for (const e of this.rangeIndex.range(this.events, from, to)) {
       if (
         e.deleted ||
         (q && ![e.title, e.location, e.notes, e.category].join(' ').toLowerCase().includes(q.toLowerCase()))
@@ -469,7 +505,7 @@ class Calendar {
             finish,
           }));
         } else {
-          rows = between(e, from, to);
+          rows = between(e, from, to, (this.clock ??= new Map()));
           if (key) expansions.set(key, rows);
         }
         if (e.repeat !== 'none') this.cache.set(e.id, { event: e, from, to, rows });
@@ -589,6 +625,7 @@ class Calendar {
         this.db.prepare('DELETE FROM hashes WHERE id=?').run(file);
       }
     });
+    this.trash.delete(id);
     this.events.delete(id);
     this.changed?.add(id);
   }

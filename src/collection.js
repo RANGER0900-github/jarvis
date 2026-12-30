@@ -43,21 +43,63 @@ async function run(batch, ctx, approve) {
     if (ctx.workspace.private || library.workspace.active !== project) throw Error('Project changed.');
   }
   check();
+  const tracked = !!library.key();
+  let relink = false;
+  function restoreEvent(id, docs) {
+    if (!id) return;
+    enabled(settings, 'calendar');
+    ctx = { ...ctx, event: ctx.calendar?.collectionEvent(id, docs, project) };
+    if (!ctx.event) throw Error('Review the original calendar event before retrying.');
+    relink = true;
+  }
   let group = randomUUID(),
     saved = [];
   if (!batch.length) {
     const items = library.list();
-    for (const id of new Set(items.map((x) => x.group).filter(Boolean))) {
-      const docs = items.filter((x) => x.group === id).map((x) => library.data(x.id).at(-1));
-      const request = docs.find((x) => x.collection)?.collection;
-      if (!request || docs.length >= request.length) continue;
-      group = id;
-      batch = request;
+    const pending = tracked ? library.collections() : [];
+    for (const entry of pending) {
+      const docs = items.filter((x) => x.group === entry.group).map((x) => library.data(x.id).at(-1));
+      if (entry.ids.some((id) => id && !docs.some((d) => d.id === id))) {
+        library.collections({ group: entry.group, done: true });
+        continue;
+      }
+      if (docs.length === entry.batch.length) {
+        library.collections({ group: entry.group, done: true });
+        continue;
+      }
+      restoreEvent(entry.event, docs);
+      group = entry.group;
+      batch = entry.batch;
       for (const doc of docs) saved[doc.slot] = doc;
       break;
     }
+    if (!batch.length)
+      for (const id of new Set(items.map((x) => x.group).filter(Boolean))) {
+        const docs = items.filter((x) => x.group === id).map((x) => library.data(x.id).at(-1));
+        if (docs.some((x) => x.tracked)) continue;
+        const request = docs.find((x) => x.collection)?.collection;
+        if (!request || docs.length >= request.length) continue;
+        restoreEvent(docs[0]?.event, docs);
+        group = id;
+        batch = request;
+        for (const doc of docs) saved[doc.slot] = doc;
+        break;
+      }
     if (!batch.length) throw Error('No unfinished collection in this project.');
   }
+  function checkpoint() {
+    if (tracked)
+      library.collections({
+        group,
+        event: ctx.event?.id,
+        batch,
+        ids: saved.map((x) => x?.id),
+        done: saved.filter(Boolean).length === batch.length,
+      });
+  }
+  if (require('./tasks').hasSecret(JSON.stringify(batch)))
+    throw Error('Remove credentials before creating a collection.');
+  checkpoint();
   const shared = /^research /i.test(batch[0]);
   let evidence = shared ? saved[0] : null;
   const failed = [],
@@ -97,14 +139,17 @@ async function run(batch, ctx, approve) {
         }
         require('./connected').inspect(a);
         ctx.beforeWrite?.();
-        return (saved[i] = save({
+        saved[i] = save({
+          tracked,
           ...a,
           group,
           title: a.binding ? a.title : name,
           collection: batch,
           slot: i,
           ...(ctx.event ? { event: ctx.event.id } : {}),
-        }));
+        });
+        checkpoint();
+        return saved[i];
       };
       const flows = require('./flows'),
         query = 'Create a ' + name;
@@ -215,6 +260,12 @@ async function run(batch, ctx, approve) {
   if (rejected) throw rejected.reason;
   saved = saved.filter(Boolean);
   if (!saved.length) throw Error('No artifacts saved. Check your chat model and project access.');
+  if (relink) {
+    await confirm('Link recovered documents to Calendar?', ctx.event.title);
+    check();
+    ctx.beforeWrite?.();
+    ctx.calendar.linkRecovered(ctx.event, saved, project);
+  }
   const a = library.select(saved[0].id);
   await ctx.show(a);
   return {

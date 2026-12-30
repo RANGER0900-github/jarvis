@@ -163,6 +163,15 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
     await main.waitForSelector('#calDocs [data-act=doc]');
     const studio = app.windows().find((w) => w.url().endsWith('artifact.html'));
     await studio.waitForSelector('#splitDoc');
+    await studio.click('#linked');
+    await studio.fill('[data-field=location]', 'Finish line');
+    await studio.check('[data-select=location]');
+    await studio.click('#applyLink');
+    await studio.waitForSelector('#eventChanges', { state: 'hidden', timeout: 5000 });
+    await studio.click('#linked');
+    assert.equal(await studio.inputValue('[data-field=location]'), 'Finish line');
+    await studio.click('#undoLink');
+    await studio.waitForSelector('#eventChanges', { state: 'hidden', timeout: 5000 });
     assert.equal(await studio.locator('[data-doc]').count(), 3);
     await studio.selectOption('#splitDoc', { index: 1 });
     await studio.waitForSelector('#otherDoc h2');

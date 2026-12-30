@@ -212,6 +212,20 @@ class Library {
     this.secret = key;
     return key;
   }
+  collections(change) {
+    const key = this.key();
+    if (!key) return [];
+    const file = this.file('unfinished-collections');
+    const { encrypt, decrypt } = require('./calendar');
+    const box = read(file, null);
+    let rows = box ? decrypt(key, Buffer.from(box.sealed, 'base64')) : [];
+    if (change) {
+      rows = rows.filter((r) => r.group !== change.group);
+      if (!change.done) rows.unshift(change);
+      write(file, { sealed: encrypt(key, rows).toString('base64') });
+    }
+    return rows;
+  }
   store(id, rows) {
     if (!uuid.test(id)) throw Error('Unknown artifact.');
     const key = this.key();
@@ -334,6 +348,7 @@ class Library {
       group: last?.group,
       slot: last?.slot,
       collection: last?.collection,
+      tracked: last?.tracked,
       event: last?.event,
       binding: last?.binding,
       ...content,

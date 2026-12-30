@@ -455,7 +455,7 @@ function service(context) {
           };
       return {
         ...payload,
-        trash: [...get().events.values()]
+        trash: [...get().trash.values()]
           .filter((x) => x.deleted && !x.legacy)
           .map(({ id, title, rev, day }) => ({ id, title, rev, day })),
         project: l?.workspace.active,
@@ -687,6 +687,44 @@ function service(context) {
   }
   return {
     command,
+    collectionEvent(id, docs, project) {
+      const { settings, library } = context();
+      enabled(settings, 'projectTools');
+      const event = get().events.get(id);
+      if (
+        !event ||
+        event.deleted ||
+        library.workspace.active !== project ||
+        docs.some(
+          (d) => d.event !== id || !event.artifacts.some((x) => x.project === project && x.id === d.id),
+        )
+      )
+        throw Error('Review the original calendar links before retrying.');
+      return structuredClone(event);
+    },
+    linkRecovered(e, docs, project) {
+      const c = get(),
+        { settings, library } = context();
+      enabled(settings, 'projectTools');
+      if (
+        library.workspace.active !== project ||
+        c.events.get(e.id)?.rev !== e.rev ||
+        docs.some((d) => d.event !== e.id || library.data(d.id).at(-1)?.version !== d.version)
+      )
+        throw Error('Review changed documents or event. Recovered drafts are in Studio.');
+      const additions = docs
+        .filter((d) => !e.artifacts.some((x) => x.project === project && x.id === d.id))
+        .map(({ id, title, version }) => ({ project, id, title, version }));
+      if (e.artifacts.length + additions.length > 100)
+        throw Error('Calendar link limit reached. Recovered drafts are in Studio.');
+      if (additions.length) sync(c.save({ ...e, artifacts: [...e.artifacts, ...additions] }));
+    },
+    linked(a) {
+      const c = get(),
+        { settings, library } = context();
+      enabled(settings, 'projectTools');
+      return require('./linked-edit').edit(c, library, a, sync);
+    },
     control,
     tick,
     current(ids) {

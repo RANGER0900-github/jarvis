@@ -6,7 +6,7 @@ const { hasSecret, privateIntent } = require('./tasks');
 const { sensitive, secret } = require('./recall');
 const { catalog, isLocalChat } = require('./models');
 const { localProfile } = require('./providers');
-const types = ['research', 'compare', 'export', 'command', 'clarify'];
+const types = ['research', 'compare', 'export', 'command', 'draft', 'clarify'];
 const schema = {
   type: 'array',
   minItems: 1,
@@ -33,7 +33,7 @@ const separator =
 const action =
   /^(?:collect|gather|investigate|look up|research|find|summari[sz]e|compare|prepare|compile|put together|make|create|check|retrieve|organize|assemble|analy[sz]e|explore|evaluate|list|turn|export|please|monitor|watch|track|plan a workflow)\b/i;
 const boundary =
-  /\s*[,;]\s*(?=(?:(?:and|then|finally|meanwhile) )?[a-z])|\s+(?:and then|then|and|also|meanwhile|finally|in parallel|aur phir|phir)\s+(?=(?:collect|gather|investigate|look up|research|find|summari[sz]e|compare|prepare|compile|put|make|create|check|retrieve|organize|assemble|analy[sz]e|explore|evaluate|list|turn|export|save|open|read|inspect|set|calculate|convert|monitor|watch|track|remind|notify|alert|send|close|delete|click|play|build|generate)\b)/gi;
+  /\s*[,;]\s*(?=(?:(?:and|then|finally|meanwhile) )?[a-z])|\s+(?:and then|then|and|also|meanwhile|finally|in parallel|aur phir|phir)\s+(?=(?:schedule|add|collect|gather|investigate|look up|research|find|summari[sz]e|compare|prepare|compile|put|make|create|check|retrieve|organize|assemble|analy[sz]e|explore|evaluate|list|turn|export|save|open|read|inspect|set|calculate|convert|monitor|watch|track|remind|notify|alert|send|close|delete|click|play|build|generate)\b)/gi;
 const unsafe =
   /\b(?:unless|except|only if|if|otherwise|never|without|do not|don.t|not|instead of|delete|send|purchase|order|forward|share|pay|upload|message|type|paste|password|discord|mcp)\b/i;
 const local =
@@ -107,6 +107,13 @@ function split(q) {
       kind = 'compare';
     if (/\b(pdf|excel|xlsx|pptx|powerpoint|html|csv)\b/i.test(quote) && kind !== 'research') kind = 'export';
     if (/^(?:set|convert|calculate|play|open|start|show|read|list|inspect)\b/i.test(quote)) kind = 'command';
+    if (
+      kind === 'compare' &&
+      (parallel || !out.length) &&
+      /^(?:create|write|prepare|make|build) /i.test(quote)
+    )
+      kind = 'draft';
+    if (/^(?:schedule|add) /i.test(quote)) kind = 'command';
     let deps = parallel || !out.length ? [] : [out.length - 1];
     if (kind === 'export' && out.at(-1)?.kind === 'compare') deps = [out.length - 1];
     else if (kind === 'compare' || kind === 'export')
@@ -187,6 +194,25 @@ function compile(q, rows, p) {
         refs,
         i,
       );
+    } else if (kind === 'draft') {
+      const item = require('./router').plan(quote, 'offline', p.language);
+      if (
+        fmt ||
+        refs.length ||
+        !/^(?:create|write|prepare|make|build) /i.test(quote) ||
+        !(
+          (item.scope === 'studio' && ['report', 'guide', 'chart', 'visual'].includes(item.op)) ||
+          (item.scope === 'collection' && item.batch?.length)
+        )
+      )
+        throw problem('Specify a standalone draft or the research to use.');
+      id = add(
+        'command',
+        item.title,
+        { scope: item.scope, action: item.op || item.scope, text: quote },
+        [],
+        i,
+      );
     } else if (kind === 'command') {
       const item = require('./router').plan(quote, 'offline', p.language);
       if (
@@ -255,6 +281,18 @@ function compile(q, rows, p) {
 }
 function prepare(j, p) {
   if (!p.autonomy) return j;
+  if (require('./conditions').matches(j.query)) return j;
+  if (
+    new Set(j.steps.map((x) => x.group)).size > 1 &&
+    j.steps.some((x) => x.tool === 'clarify') &&
+    /\b(?:meanwhile|in parallel|at the same time|saath mein)\b/i.test(j.query) &&
+    !/\b(?:unless|except|only|if|otherwise|never|without|not|don.t|instead|avoid|before|until)\b/i.test(
+      j.query,
+    )
+  ) {
+    j.scopedClarification = true;
+    return j;
+  }
   const page = require('./watches').pageSpec(j.query);
   const suffix =
     /[, ]+(?:(?:and|then) )?(?:remind me|notify me|alert me) when (?:the |its )?price drops[.!]?$/i;
@@ -358,15 +396,23 @@ async function expand(j, p, models, c) {
     if (!eligible.length || !p.autonomy) throw error;
     if (/https?:\/\/|[\w.+-]+@[\w.-]+\.|(?:\/home\/|\/Users\/|\\\\)/i.test(q))
       throw problem('Please split the steps locally without addresses or private paths.');
+    const brief = require('./brief').redact(q, 2400);
+    if (!brief || brief !== q || /\[slot-\d+\]/i.test(q))
+      throw problem('Please split this objective into shorter public steps.');
+    const slots = [];
+    const masked = brief.replace(
+      /"[^"]+"|“[^”]+”|\b\d+(?:[.,]\d+)*\b/g,
+      (value) => '[slot-' + (slots.push(value) - 1) + ']',
+    );
     const prompt =
-      'Split the objective into a JSON array. Each object has quote (exact consecutive original words, cover every clause in order), kind (research, compare, export, command, clarify), deps (earlier zero-based indices, [] for independent tasks). No invented actions. Objective: ' +
-      q;
+      'Split the objective into a JSON array. Each object has quote (exact consecutive original words, cover every clause in order), kind (research, compare, export, command, draft for an independent document, clarify), deps (earlier zero-based indices, [] for independent tasks). No invented actions. Keep [slot-N] placeholders exactly. Objective: ' +
+      masked;
     let previous = '';
     for (let n = 0; n < 3; n++) {
       const provider = eligible[n % eligible.length];
       c.check();
       if (!p.autonomy || !p.profiles[provider]) throw problem('Planning settings changed.');
-      if (!(await c.confirm('Plan with ' + catalog[provider].name + '?', q)))
+      if (!(await c.confirm('Plan with ' + catalog[provider].name + '?', masked)))
         throw problem('Planning declined.');
       c.check();
       if (!p.autonomy || !permitted(provider) || (!p.auto && p.provider !== provider))
@@ -380,7 +426,13 @@ async function expand(j, p, models, c) {
         c.check();
         if (answer.text === previous) break;
         previous = answer.text;
-        return compile(q, JSON.parse(answer.text.replace(/^```(?:json)?\s*|\s*```$/gi, '')), p);
+        const proposed = JSON.parse(answer.text.replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+        if (!valid(proposed)) throw problem('Invalid plan.');
+        for (const row of proposed) {
+          if (!masked.includes(row.quote)) throw problem('The model changed the objective.');
+          row.quote = row.quote.replace(/\[slot-(\d+)\]/g, (_, i) => slots[i]);
+        }
+        return compile(q, proposed, p);
       } catch (e) {
         c.check();
         if (e.waiting && !previous) throw e;

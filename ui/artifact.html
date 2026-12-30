@@ -14,7 +14,7 @@
       <div class="brand"><img src="/assets/jarvis.svg" width="28" alt="" />Studio</div>
       <button id="library">Library</button><span id="space"></span>
       <select aria-label="Restore version" id="versions"></select
-      ><button id="code">Code</button><button id="refresh">Refresh</button>
+      ><button hidden id="linked">Calendar</button><button id="code">Code</button><button id="refresh">Refresh</button>
       <select id="export" aria-label="Export artifact">
         <option value="">Export ↓</option>
         <option value="pptx">PowerPoint slides</option><option value="xlsx">Excel workbook</option><option value="pdf">PDF document</option>
@@ -24,7 +24,7 @@
       <button id="full" aria-label="Maximize or restore">⛶</button
       ><button id="close" aria-label="Close">×</button>
     </header>
-    <dialog id="comparison"><h2>Version comparison</h2><div id="difference"></div><form method="dialog"><button>Close</button></form></dialog>
+    <dialog id="eventChanges" aria-label="Linked event"></dialog><dialog id="comparison"><h2>Version comparison</h2><div id="difference"></div><form method="dialog"><button>Close</button></form></dialog>
     <div id="documentTabs" hidden></div><main>
       <aside id="otherDoc" hidden></aside>
       <article id="paper"></article>
