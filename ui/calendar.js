@@ -95,6 +95,7 @@
       to: shift(month(base, full ? 12 : 1), full ? 42 : 14),
       query: filter,
       compact: true,
+      lazy: true,
     });
     if (id !== request || !root.open) return;
     if (next.occurrences) {
@@ -390,7 +391,6 @@
       '<div class="calLabel">Photos & documents</div><div id="calFiles"></div>' +
       b('attach', '＋ Photo or PDF') +
       '<div class="calLabel">Linked artifacts</div><div id="calDocs"></div><select id="linkDoc"><option value="">Choose from Studio</option>' +
-      data.items.map((x, i) => '<option value="' + i + '">' + esc(x.title) + '</option>').join('') +
       '</select>' +
       (e.id
         ? b('kit', 'Create preparation kit') + b('print', 'Save PDF') + b('snooze', 'Remind in 10 min')
@@ -443,6 +443,15 @@
     by('calSites').innerHTML = (e.links || [])
       .map((u, i) => b('link', esc(u), 'data-index="' + i + '"'))
       .join('');
+    const selector = by('linkDoc'),
+      snapshot = data;
+    call('catalog', { project: data.project })
+      .then((items) => {
+        if (!selector.isConnected || data !== snapshot) return;
+        data.items = items;
+        for (const [i, x] of items.entries()) selector.add(new Option(x.title, i));
+      })
+      .catch(fail);
     by('linkDoc').onchange = (ev) => {
       if (ev.target.value === '') return;
       const x = data.items[+ev.target.value];

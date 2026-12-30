@@ -1972,6 +1972,11 @@ async function submit(raw, voice = false, follow = false, editing = false, chose
     respondInPlace('Local method statistics cleared.');
     return;
   }
+  const branchReply = !editing && agent?.queue.branch(query);
+  if (branchReply) {
+    respondInPlace(branchReply);
+    return;
+  }
   const diagnosis = !editing && health.identify(query);
   const intent = !editing && (chosen || require('./continuity').intent(query));
   if ((intent || diagnosis) && (current || agent?.queue.busy)) {

@@ -44,7 +44,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js test/recovery.test.js test/calendar.test.js test/connected.test.js test/objectives82.test.js
+      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js test/recovery.test.js test/calendar.test.js test/connected.test.js test/objectives82.test.js test/preview83.test.js
   windows:
     outputs:
       tag: ${{ steps.bundle.outputs.tag }}
@@ -137,7 +137,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version" }
+          if ($version -notmatch '^\d+\.\d+\.\d+(-preview\.\d+)?$') { throw "Invalid release version" }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Version mismatch" }
           "tag=v$version" >> $env:GITHUB_OUTPUT
           $out = (New-Item -ItemType Directory -Path bundle).FullName

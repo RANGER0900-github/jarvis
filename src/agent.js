@@ -395,16 +395,16 @@ class Agent {
       check();
       if (!p.autonomy) throw wait('Enable autonomous planning to check conditions.');
       let doc;
-      if (['total', 'price'].includes(d.rule.key)) {
+      if (require('./conditions').needsTable(d.rule)) {
         if (!d.reference || p.projectTools === false || this.workspace.private)
           throw wait('Open a project table and repeat the condition.');
         doc = new Library(this.workspace).data(d.reference.id).at(-1);
         if (doc?.version !== d.reference.version)
           throw wait('The source changed. Review the table and repeat the condition.');
       }
+      if (doc) stage('Using ' + doc.title + ' · v' + doc.version);
       const decision = require('./conditions').choose(d.rule, doc);
-      if (!decision)
-        throw wait('Use one two-column row labelled Total or Price with an unambiguous numeric value.');
+      if (!decision) throw wait('Choose a table with one row per condition and matching units.');
       if (!decision.branch)
         return {
           text: 'Condition not met. No action taken.',

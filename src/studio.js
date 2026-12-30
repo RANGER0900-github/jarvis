@@ -334,7 +334,7 @@ class Studio {
         };
       }
       if (!a || !match) throw Error('Reopen the latest version.');
-      if (['linkedPreview', 'linkedApply', 'linkedUndo'].includes(op)) {
+      if (['linkedPreview', 'linkedApply', 'linkedUndo', 'linkedRedo'].includes(op)) {
         enabled(s, 'calendar');
         enabled(s, 'projectTools');
         if (this.busy() || !a.event || arg.project !== l.workspace.active || l.workspace.private)
@@ -343,14 +343,13 @@ class Studio {
         if (op === 'linkedPreview') {
           const preview = this.linked(arg);
           this.previewKey = key + '/' + preview.rev;
-          return { ...preview, undo: this.undoKey === this.previewKey };
+          this.historyOp = preview.undo ? 'linkedUndo' : preview.redo ? 'linkedRedo' : null;
+          return preview;
         }
         if (this.previewKey !== key + '/' + arg.rev) throw Error('Preview the event first.');
-        const rev = this.linked({ ...arg, allowed: this.undoKey === this.previewKey });
+        const rev = this.linked({ ...arg, allowed: op === this.historyOp });
         this.previewKey = null;
         const updated = l.select(a.id);
-        this.undoKey =
-          op === 'linkedApply' ? [arg.project, a.id, updated.version, a.event, rev].join('/') : null;
         await this.show(updated);
         return rev;
       }

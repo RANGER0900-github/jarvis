@@ -771,9 +771,10 @@ if (!standalone)
       await savePanes();
       const dialog = $('eventChanges'),
         project = activeProject;
-      const { current, suggested, rev, event, zone, undo, conflicts } = await send('linkedPreview', {
-        project,
-      });
+      const { current, suggested, rev, event, zone, undo, redo, recurring, documents, conflicts } =
+        await send('linkedPreview', {
+          project,
+        });
       const labels = {
         day: 'Start date',
         end: 'End date',
@@ -783,11 +784,13 @@ if (!standalone)
         checklist: 'Tasks · one per line, [x] for done',
       };
       const format = (k, v) =>
-        k === 'checklist'
-          ? v.map((x) => (x.done ? '[x] ' : '[ ] ') + x.text).join('\n')
-          : k === 'alerts'
-            ? v.join(', ')
-            : String(v);
+        k === 'links'
+          ? v.join('\n')
+          : k === 'checklist'
+            ? v.map((x) => (x.done ? '[x] ' : '[ ] ') + x.text).join('\n')
+            : k === 'alerts'
+              ? v.join(', ')
+              : String(v);
       dialog.innerHTML =
         '<h2>Review calendar changes</h2><p>' +
         esc(current.title) +
@@ -797,6 +800,17 @@ if (!standalone)
         rev +
         '</p>' +
         (conflicts.length ? '<p>Review overlapping edits · ' + esc(conflicts.join(', ')) + '</p>' : '') +
+        (recurring
+          ? '<section><label>Change<select id="editScope"><option value="">Choose scope</option><option value="single">One occurrence</option><option value="future">This and future dates</option><option value="series">Entire series</option></select></label><div id="splitChoices" hidden>Occurrence date <input id="occurrenceDay" type="date" value="' +
+            esc(current.day) +
+            '"><p>Copy documents to the new event</p>' +
+            documents
+              .map(
+                (x, i) => '<label><input type="checkbox" data-copy="' + i + '">' + esc(x.title) + '</label>',
+              )
+              .join('') +
+            '</div></section>'
+          : '') +
         Object.keys(current)
           .map((k) => {
             const before = format(k, current[k]),
@@ -816,7 +830,7 @@ if (!standalone)
               ' </label><small>Current · ' +
               esc(before || 'Empty') +
               '</small>' +
-              (['notes', 'checklist'].includes(k)
+              (['notes', 'checklist', 'links'].includes(k)
                 ? '<textarea rows="4" aria-label="' +
                   k +
                   '" data-field="' +
@@ -839,6 +853,7 @@ if (!standalone)
           .join('') +
         '<footer><span role="status"></span><button id="discardLink">Cancel</button>' +
         (undo ? '<button id="undoLink">Undo last edit</button>' : '') +
+        (redo ? '<button id="redoLink">Redo</button>' : '') +
         '<button id="applyLink">Apply selected</button></footer>';
       const apply = async (op) => {
         try {
@@ -849,27 +864,42 @@ if (!standalone)
                 v = dialog.querySelector('[data-field="' + k + '"]').value.trim();
               if (v === format(k, current[k])) continue;
               patch[k] =
-                k === 'duration'
-                  ? Number(v)
-                  : k === 'alerts'
-                    ? v
-                      ? v.split(',').map((x) => (x.trim() ? Number(x) : NaN))
-                      : []
-                    : k === 'checklist'
+                k === 'links'
+                  ? v
+                    ? v.split('\n')
+                    : []
+                  : k === 'duration'
+                    ? Number(v)
+                    : k === 'alerts'
                       ? v
+                        ? v.split(',').map((x) => (x.trim() ? Number(x) : NaN))
+                        : []
+                      : k === 'checklist'
                         ? v
-                            .split('\n')
-                            .map((line) => ({
+                          ? v.split('\n').map((line) => ({
                               text: line.replace(/^\[[ x]\]\s*/i, '').trim(),
                               done: /^\[x\]/i.test(line),
                             }))
-                        : []
-                      : v;
+                          : []
+                        : v;
             }
-          await send(op, { project, event, rev, patch });
+          const scope = $('editScope')?.value;
+          const copies = Array.from(
+            dialog.querySelectorAll('[data-copy]:checked'),
+            (x) => documents[x.dataset.copy],
+          );
+          await send(op, {
+            project,
+            event,
+            rev,
+            patch,
+            scope,
+            occurrence: $('occurrenceDay')?.value,
+            copies,
+          });
           dialog.close();
           say(
-            op === 'linkedApply' ? 'Calendar updated · Reopen Calendar here to undo' : 'Calendar edit undone',
+            op !== 'linkedUndo' ? 'Calendar updated · Reopen Calendar here to undo' : 'Calendar edit undone',
           );
         } catch (e) {
           dialog.querySelector('[role=status]').textContent = e.message;
@@ -877,6 +907,11 @@ if (!standalone)
       };
       $('discardLink').onclick = () => dialog.close();
       $('applyLink').onclick = () => apply('linkedApply');
+      if (recurring)
+        $('editScope').onchange = () => {
+          $('splitChoices').hidden = !['single', 'future'].includes($('editScope').value);
+        };
+      if (redo) $('redoLink').onclick = () => apply('linkedRedo');
       if (undo) $('undoLink').onclick = () => apply('linkedUndo');
       dialog.showModal();
     } catch (e) {

@@ -1,6 +1,17 @@
 'use strict';
-const { normalize } = require('./calendar');
-const fields = ['title', 'location', 'notes', 'day', 'end', 'time', 'duration', 'alerts', 'checklist'];
+
+const fields = [
+  'title',
+  'location',
+  'notes',
+  'day',
+  'end',
+  'time',
+  'duration',
+  'alerts',
+  'checklist',
+  'links',
+];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function edit(c, l, a, sync) {
   const project = l.workspace.active;
@@ -17,7 +28,7 @@ function edit(c, l, a, sync) {
     !e.artifacts.some((x) => x.id === doc.id && x.project === project)
   )
     throw Error('Reopen the latest linked document in its project.');
-  if (e.repeat !== 'none') throw Error('Choose an occurrence or series in Calendar.');
+  const series = require('./series-edits');
   if (a.op === 'linkedPreview') {
     const current = Object.fromEntries(fields.map((k) => [k, e[k]])),
       suggested = {};
@@ -39,7 +50,19 @@ function edit(c, l, a, sync) {
     ) {
       suggested.day = suggested.end = doc.table[3][0];
     }
+    const history = series.read(c, e, doc, project);
     return {
+      undo: history?.undone === false,
+      redo: history?.undone === true,
+      recurring: e.repeat !== 'none',
+      documents:
+        e.repeat === 'none'
+          ? []
+          : e.artifacts
+              .filter((x) => x.project === project)
+              .map((x) => l.data(x.id).at(-1))
+              .filter((x) => x?.event === e.id)
+              .map(({ id, title, version }) => ({ id, title, version })),
       current,
       suggested,
       rev: e.rev,
@@ -49,10 +72,8 @@ function edit(c, l, a, sync) {
     };
   }
   if (a.rev !== e.rev || a.event !== e.id) throw Error('Calendar changed. Preview the latest event.');
-  if (a.op === 'linkedUndo') {
-    if (!a.allowed) throw Error('Undo unavailable for this revision.');
-    return sync(c.undo(e.id, e.rev)).rev;
-  }
+  if (['linkedUndo', 'linkedRedo'].includes(a.op)) return series.run(c, l, e, doc, a, null, sync);
+  if (a.op !== 'linkedApply') throw Error('Unknown linked action.');
   const patch = a.patch;
   if (
     !patch ||
@@ -67,11 +88,6 @@ function edit(c, l, a, sync) {
   )
     throw Error('Check each task and status.');
   if (require('./tasks').hasSecret(JSON.stringify(patch))) throw Error('Remove credentials before saving.');
-  const next = { ...e, ...patch };
-  if (next.day !== e.day || next.time !== e.time) next.fold = '';
-  const clean = normalize(next);
-  if (Object.keys(patch).some((k) => !same(clean[k], patch[k])))
-    throw Error('Check field lengths, dates, task names and reminders.');
-  return sync(c.save(next)).rev;
+  return series.run(c, l, e, doc, a, patch, sync);
 }
 module.exports = { edit };

@@ -425,13 +425,14 @@ function service(context) {
       if (key) enabled(s, key);
     };
     const e = c.events.get(a.id);
+    if (a.op === 'catalog') return s.projectTools && l && a.project === l.workspace.active ? l.list() : [];
     if (a.op === 'list') {
       mirror();
       const { events, occurrences } = await range(c, a.from, a.to, a.query);
       check();
       for (const id of new Set(events.filter((e) => e.artifacts.length).map((e) => e.id)))
         sync(c.events.get(id));
-      const items = s.projectTools && l ? l.list() : [];
+      const items = !a.lazy && s.projectTools && l ? l.list() : [];
       const latest = new Map(items.map((d) => [d.id, d]));
       for (const row of events)
         for (const ref of row.artifacts) {

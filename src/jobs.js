@@ -215,16 +215,95 @@ class Scheduler {
     delete j.storageFault;
     this.notify();
   }
+  reference(rule) {
+    if (!this.library || this.library.workspace.private || this.settings.useMemory === false) return;
+    const seen = new Set(),
+      candidates = [];
+    for (const job of this.list()) {
+      for (const step of job.steps) {
+        if (step.status !== 'completed' || !step.evidence || !step.output?.artifactId) continue;
+        const { artifactId: id, version } = step.output;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const doc = this.library.data(id).at(-1);
+        if (doc && doc.version === version && require('./conditions').choose(rule, doc)) candidates.push(doc);
+        if (candidates.length > 1) return;
+      }
+    }
+    return candidates[0];
+  }
+  branch(text) {
+    const m = text
+      .trim()
+      .match(
+        /^(pause|stop|cancel|resume|retry) (?:only )?(?:the )?(research|calendar|browser|studio|branch \d+)(?: branch)?[.!]?$/i,
+      );
+    if (!m) return;
+    const op = m[1].toLowerCase(),
+      name = m[2].toLowerCase();
+    const resume = ['resume', 'retry'].includes(op);
+    const matches = [];
+    for (const j of this.list()) {
+      if (j.saved || ['completed', 'cancelled', 'paused'].includes(j.status)) continue;
+      const groups = new Set(
+        j.steps
+          .filter((s) => s.tool === name || s.data.scope === name || name === 'branch ' + (s.group + 1))
+          .map((s) => s.group),
+      );
+      for (const group of groups) {
+        const steps = j.steps.filter(
+          (s) => s.group === group && s.status !== 'completed' && s.status !== 'cancelled',
+        );
+        if (
+          steps.some((s) =>
+            resume
+              ? ['waiting', 'failed'].includes(s.status)
+              : ['queued', 'running', 'approval', 'waiting'].includes(s.status),
+          )
+        )
+          matches.push({ j, steps });
+      }
+    }
+    if (!matches.length) return;
+    if (matches.length > 1) return 'Several branches match. Choose a branch number in one active request.';
+    const { j, steps } = matches[0];
+    if (steps.some((s) => s.committed || s.status === 'uncertain'))
+      return 'Verify the pending change before changing this branch.';
+    if (resume && steps.some((s) => s.need || s.tool === 'clarify' || this.active.has(j.id + '/' + s.id)))
+      return 'Resolve the open question or wait for the branch to stop first.';
+    for (const s of steps) {
+      if (resume) {
+        if (s.status === 'waiting' || s.status === 'failed') {
+          s.status = 'queued';
+          delete s.error;
+        }
+        delete s.branchHold;
+      } else {
+        s.branchHold = op === 'pause' ? 'waiting' : 'cancelled';
+        this.active.get(j.id + '/' + s.id)?.controller.abort();
+        s.status = s.branchHold;
+        s.error = op === 'pause' ? 'Branch paused.' : 'Branch stopped.';
+      }
+    }
+    j.status = 'queued';
+    this.save(j);
+    this.pump();
+    return resume
+      ? 'Branch resumed.'
+      : op === 'pause'
+        ? 'Branch paused.'
+        : 'Branch stopped. Dependent steps are on hold.';
+  }
   prepare(text) {
     const j = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
     const d = j.steps[0].data;
     if (
       d.rule &&
-      ['total', 'price'].includes(d.rule.key) &&
+      require('./conditions').needsTable(d.rule) &&
       this.settings.projectTools !== false &&
       !this.private
     ) {
-      const doc = this.library?.active;
+      const doc = this.library?.active || this.reference(d.rule);
       if (doc) d.reference = { id: doc.id, version: doc.version };
     }
     return j;
@@ -266,8 +345,7 @@ class Scheduler {
       let chosen;
       for (const j of ready) {
         if (j.follow && !j.reviewed && this.running(j)) continue;
-        const first = j.steps.findIndex((s) => s.status !== 'completed');
-        const until = Math.min(j.budget, (Math.floor(first / 32) + 1) * 32);
+        const until = j.budget;
         const s = j.steps.find(
           (s) =>
             !this.active.has(j.id + '/' + s.id) &&
@@ -341,9 +419,7 @@ class Scheduler {
       first < j.budget &&
       j.steps.some(
         (s) =>
-          s.id < Math.min(j.budget, (Math.floor(first / 32) + 1) * 32) &&
-          s.status === 'queued' &&
-          s.deps.every((i) => j.steps[i].status === 'completed'),
+          s.id < j.budget && s.status === 'queued' && s.deps.every((i) => j.steps[i].status === 'completed'),
       )
     )
       return;
@@ -571,6 +647,7 @@ class Scheduler {
       }
       delete s.stage;
       delete s.uncovered;
+      if (s.branchHold && !s.committed && s.status !== 'completed') s.status = s.branchHold;
       this.active.delete(key);
       for (const k of held) this.resources.delete(k);
       if (j.status === 'cancelled' && !this.running(j)) this.dispose(j);
@@ -688,7 +765,12 @@ class Scheduler {
     } else if (op === 'resume') {
       if (j.elapsed >= 600000) j.elapsed = 0;
       for (const s of j.steps) {
-        if (['waiting', 'failed'].includes(s.status) && !s.committed && (step === undefined || step === s.id))
+        if (
+          !s.branchHold &&
+          ['waiting', 'failed'].includes(s.status) &&
+          !s.committed &&
+          (step === undefined || step === s.id)
+        )
           s.status = 'queued';
       }
       if (j.steps.findIndex((s) => s.status !== 'completed') >= j.budget) j.budget += 256;
