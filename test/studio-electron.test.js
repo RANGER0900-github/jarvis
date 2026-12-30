@@ -160,6 +160,24 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
       await ask('Make a dashboard');
       await w2.waitForSelector('#dataset');
       await shot(w2, 'table');
+      await w2.click('[data-cmd=design]');
+      await w2.waitForSelector('#designer[open]');
+      await w2.selectOption('#layoutPalette', 'Forest');
+      await w2.click('[data-type=Callout]');
+      await w2.fill('#blockText', 'Review the forecast');
+      await w2.click('#cloneBlock');
+      await w2.click('#backEdit');
+      await w2.selectOption('#layoutMode', 'Slides');
+      await w2.fill('[data-prop=x]', '8');
+      await w2.press('[data-prop=x]', 'Tab');
+      await shot(w2, 'visual-studio');
+      await w2.click('#finishDesign');
+      await w2.waitForSelector('#paper .Slides .Callout', { timeout: 7000 });
+      assert.equal(await w2.locator('#paper .Callout').count(), 1);
+      assert.equal(await w2.innerText('#paper .Callout'), 'Review the forecast');
+      await w2.click('[data-cmd=design]');
+      assert.equal(await w2.inputValue('#layoutPalette'), 'Forest');
+      await w2.click('#finishDesign');
       await app.evaluate(({ safeStorage }) => {
         if (process.platform !== 'win32') {
           safeStorage.isEncryptionAvailable = () => true;

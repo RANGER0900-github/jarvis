@@ -74,6 +74,9 @@ function answer(q, j, s, index, product) {
   const choice = choicesFor(j, s)[index];
   if (!choice && !product) throw Error('Choose a listed option.');
   switch (s.need) {
+    case 'savedDocument':
+      s.reference = choice.key;
+      break;
     case 'windowsTarget':
       s.deviceKey = choice.key;
       break;

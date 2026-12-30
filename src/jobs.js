@@ -215,22 +215,35 @@ class Scheduler {
     delete j.storageFault;
     this.notify();
   }
-  reference(rule) {
-    if (!this.library || this.library.workspace.private || this.settings.useMemory === false) return;
-    const seen = new Set(),
-      candidates = [];
+  references(d) {
+    const l = this.library;
+    if (!l || l.workspace.private) return [];
+    const fits = (x) =>
+      d.rule
+        ? !!require('./conditions').choose(d.rule, x)
+        : new RegExp('\\b' + d.reuse + '\\b', 'i').test(x.title) ||
+          x.kind === ({ calculator: 'sip', dashboard: 'table' }[d.reuse] || d.reuse);
+    if (l.active && (d.rule || fits(l.active))) return [l.active];
+    if (this.settings.useMemory === false) return [];
+    if (d.reuse) return l.list().filter(fits).slice(0, 10);
+    const candidates = [],
+      seen = new Set();
     for (const job of this.list()) {
       for (const step of job.steps) {
-        if (step.status !== 'completed' || !step.evidence || !step.output?.artifactId) continue;
-        const { artifactId: id, version } = step.output;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const doc = this.library.data(id).at(-1);
-        if (doc && doc.version === version && require('./conditions').choose(rule, doc)) candidates.push(doc);
-        if (candidates.length > 1) return;
+        if (step.status !== 'completed' || !step.evidence) continue;
+        const refs = step.output?.artifacts || [
+          { id: step.output?.artifactId, version: step.output?.version },
+        ];
+        for (const { id, version } of refs) {
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          const doc = l.data(id).at(-1);
+          if (doc && doc.version === version && fits(doc)) candidates.push(doc);
+          if (candidates.length === 10) return candidates;
+        }
       }
     }
-    return candidates[0];
+    return candidates;
   }
   branch(text) {
     const m = text
@@ -298,13 +311,22 @@ class Scheduler {
     const j = require('./autonomy').prepare(build(text, this.settings, this.mcp), this.settings);
     const d = j.steps[0].data;
     if (
-      d.rule &&
-      require('./conditions').needsTable(d.rule) &&
+      (d.reuse || (d.rule && require('./conditions').needsTable(d.rule))) &&
       this.settings.projectTools !== false &&
       !this.private
     ) {
-      const doc = this.library?.active || this.reference(d.rule);
-      if (doc) d.reference = { id: doc.id, version: doc.version };
+      const matches = this.references(d);
+      if (matches.length === 1)
+        d.reference = {
+          id: matches[0].id,
+          version: matches[0].version,
+          implicit: matches[0] !== this.library.active,
+        };
+      else if (matches.length)
+        d.options = matches.map(({ id, title, version }, index) => ({
+          key: { id, version, implicit: true },
+          label: index + 1 + '. ' + title.slice(0, 65) + ' · v' + version,
+        }));
     }
     return j;
   }

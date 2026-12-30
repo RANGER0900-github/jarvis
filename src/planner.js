@@ -103,9 +103,11 @@ function missing(t) {
     return 'duration';
   if (/^(?:export|download)(?: it| this| the result)?(?: as)?[.!?]*$/i.test(t)) return 'format';
 }
+const reuse =
+  /^(?:use|reuse) (?:that|the|my|previous|last) (?:previous |last )?(budget|timeline|checklist|report|guide|dashboard|research|itinerary|presentation|calculator)(?: again)?[.!]?$/i;
 function isMulti(raw) {
   const q = clean(raw);
-  if (require('./conditions').matches(q)) return true;
+  if (require('./conditions').matches(q) || reuse.test(q)) return true;
   const web = require('./web-tools').parse(q);
   if (web?.op === 'channel' || web?.shared) return false;
   const win = require('./windows-settings');
@@ -141,7 +143,9 @@ function build(raw, settings = {}, mcp) {
     return id;
   };
   const guard = require('./conditions');
-  if (guard.matches(q)) {
+  if (reuse.test(q))
+    add('command', 'Finding saved work', { scope: 'studio', reuse: q.match(reuse)[1].toLowerCase() });
+  else if (guard.matches(q)) {
     const rule = guard.parse(q, settings);
     if (rule) add('command', 'Checking the condition', { rule, scope: 'condition' });
     else

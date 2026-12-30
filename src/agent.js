@@ -391,15 +391,43 @@ class Agent {
     const p = this.settings,
       d = s.data;
     let conditional;
+    const reference = s.reference || d.reference;
+    if (d.reuse || d.options || reference) {
+      check();
+      if (
+        p.projectTools === false ||
+        this.workspace.private ||
+        ((d.options || reference?.implicit) && p.useMemory === false)
+      )
+        throw wait('Enable project access and memory to reuse earlier work.');
+      if (!reference && d.options)
+        throw question('savedDocument', 'Which saved document should I use?', d.options);
+      if (d.reuse) {
+        if (!reference) throw wait('Open the saved document in this project first.');
+        const saved = this.library.data(reference.id).at(-1);
+        if (saved?.version !== reference.version)
+          throw wait('This document changed. Choose the latest version.');
+        check();
+        await this.show(this.library.select(reference.id), signal);
+        return {
+          text: 'Using ' + saved.title + ' · v' + saved.version,
+          artifactId: saved.id,
+          version: saved.version,
+          private: true,
+          verified: true,
+          evidence: 'project document revision',
+        };
+      }
+    }
     if (d.rule) {
       check();
       if (!p.autonomy) throw wait('Enable autonomous planning to check conditions.');
       let doc;
       if (require('./conditions').needsTable(d.rule)) {
-        if (!d.reference || p.projectTools === false || this.workspace.private)
+        if (!reference || p.projectTools === false || this.workspace.private)
           throw wait('Open a project table and repeat the condition.');
-        doc = new Library(this.workspace).data(d.reference.id).at(-1);
-        if (doc?.version !== d.reference.version)
+        doc = new Library(this.workspace).data(reference.id).at(-1);
+        if (doc?.version !== reference.version)
           throw wait('The source changed. Review the table and repeat the condition.');
       }
       if (doc) stage('Using ' + doc.title + ' · v' + doc.version);

@@ -427,6 +427,12 @@ function service(context) {
     const e = c.events.get(a.id);
     if (a.op === 'catalog') return s.projectTools && l && a.project === l.workspace.active ? l.list() : [];
     if (a.op === 'list') {
+      if (s.projectTools && l)
+        try {
+          require('./series-edits').recover(c, l);
+        } catch {
+          ctx.warn?.('Review pending Calendar copies.');
+        }
       mirror();
       const { events, occurrences } = await range(c, a.from, a.to, a.query);
       check();
@@ -724,6 +730,7 @@ function service(context) {
       const c = get(),
         { settings, library } = context();
       enabled(settings, 'projectTools');
+      require('./series-edits').recover(c, library);
       return require('./linked-edit').edit(c, library, a, sync);
     },
     control,

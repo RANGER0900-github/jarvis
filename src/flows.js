@@ -125,6 +125,7 @@ function identify(query, library) {
   )
     return task('sip', 'Preparing SIP calculator', { format });
   const current = library?.active;
+  if (current?.design && require('./design-edits').parse(q)) return task('designEdit', 'Adjusting layout');
   if (current && /^(?:refresh|update (?:the )?(?:sources|rates)|rates refresh|dobara research)/i.test(q))
     return task('refresh', 'Refreshing sources');
   if (
@@ -322,6 +323,13 @@ async function generate(ctx, approve, prompt, kind, privateData = false) {
   for (const provider of eligible) {
     if (privateData) await approve('Send this reference material to ' + catalog[provider].name + '?', prompt);
     signal.throwIfAborted();
+    enabled(settings, 'projectTools');
+    if (
+      !settings.profiles[provider] ||
+      ((settings.cloud === false || settings.routingMode === 'local') &&
+        !localProfile(settings.profiles[provider]))
+    )
+      throw Error('Provider permission changed.');
     ctx.stage('Drafting with ' + catalog[provider].name);
     try {
       const r = await askText(
@@ -461,6 +469,17 @@ async function run(item, ctx, approve) {
     editing = false,
     format = item.format;
   const deep = settings.researchMode === 'deep' || /\bdeep research\b/i.test(q);
+  if (item.op === 'designEdit') {
+    const edits = require('./design-edits');
+    const op = edits.parse(q);
+    if (!op || !current?.design || ctx.workspace.private) throw Error('Open a saved design in your project.');
+    const design = edits.change(current.design, op);
+    signal.throwIfAborted();
+    ctx.beforeWrite?.();
+    const saved = lib.save({ ...current, design }, current.id, current.version);
+    await ctx.show(saved);
+    return result(saved, ctx, 'Design updated.');
+  }
   if (item.op === 'resume') {
     const row = lib
       .list()

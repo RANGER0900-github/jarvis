@@ -351,12 +351,14 @@ class Library {
       tracked: last?.tracked,
       event: last?.event,
       binding: last?.binding,
+      design: last?.design,
       ...content,
       id: id || randomUUID(),
       at: Date.now(),
       version: (last?.version || 0) + 1,
     };
     // Keep the comparison snapshot separate from the editable document tree.
+    if (a.design) require('../ui/design').check(a.design);
     if (a.binding) a.binding = structuredClone(a.binding);
     if (hasSecret(JSON.stringify(a))) throw Error('Remove credentials before saving an artifact.');
     if (Buffer.byteLength(JSON.stringify(a)) > 1800000)
@@ -372,7 +374,7 @@ class Library {
     const a = this.active,
       v = this.data(a?.id).find((x) => x.version === n);
     if (!v) throw Error('That version is unavailable.');
-    return this.save(v, a.id, a.version);
+    return this.save({ ...v, design: v.design }, a.id, a.version);
   }
   remove(id) {
     this.data(id);

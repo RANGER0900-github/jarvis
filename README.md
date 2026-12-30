@@ -1,5 +1,7 @@
 # Jarvis for Windows
 
+**[Jarvis 8.3 · Creative Intelligence and Visual Studio](docs/preview83.md)** · Preview 2
+
 **[Jarvis 8.2 · Universal Intelligence](docs/objectives.md)** · Development preview
 
 **[Jarvis 8.1 · Connected Calendar and Studio](docs/connected.md)**

@@ -39,6 +39,7 @@ function exportHTML(a) {
     '</script>' +
     script('node_modules/echarts/dist/echarts.min.js') +
     script('ui/finance.js') +
+    script('ui/design.js') +
     script('ui/artifact.js')
   );
 }
@@ -334,6 +335,33 @@ class Studio {
         };
       }
       if (!a || !match) throw Error('Reopen the latest version.');
+      if (op === 'previewCode') {
+        enabled(s, 'projectTools');
+        if (
+          this.busy() ||
+          l.workspace.private ||
+          l.workspace.active !== arg.project ||
+          a.kind !== 'app' ||
+          a.id !== arg.target ||
+          a.version !== arg.expected
+        )
+          throw Error('Reopen the saved app.');
+        this.discardGuest();
+        return this.preview(a.html);
+      }
+      if (op === 'saveDesign') {
+        enabled(s, 'projectTools');
+        if (
+          this.busy() ||
+          l.workspace.private ||
+          l.workspace.active !== arg.project ||
+          ['app', 'choice', 'sip'].includes(a.kind)
+        )
+          throw Error('Reopen the document in the original project.');
+        const design = require('../ui/design').check(arg.design);
+        const saved = l.save({ ...a, design }, a.id, a.version);
+        return { version: saved.version, versions: this.versions() };
+      }
       if (['linkedPreview', 'linkedApply', 'linkedUndo', 'linkedRedo'].includes(op)) {
         enabled(s, 'calendar');
         enabled(s, 'projectTools');

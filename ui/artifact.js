@@ -414,6 +414,11 @@ function render(data) {
       )
       .join('');
   $('paper').innerHTML = html + refs();
+  if (a.design) {
+    const layout = document.createElement('div');
+    $('paper').querySelector('h1')?.after(layout);
+    StudioDesign.render(layout, a.design, a);
+  }
   if (!standalone && a.binding?.conflicts?.length) {
     const banner = document.createElement('details');
     banner.innerHTML =
@@ -571,7 +576,7 @@ if (standalone) {
   };
   $('feedback').onclick = () => send('folder').catch(error);
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
       if (busy) window.jarvis.call('cancel');
       else $('close').click();
     }
@@ -594,6 +599,7 @@ function drawTabs(tabs) {
           '</button>',
       )
       .join('') +
+    (!['app', 'choice', 'sip'].includes(a.kind) ? '<button data-cmd="design">✦ Design</button>' : '') +
     '<button data-cmd="compose">Edit</button><button data-cmd="pin">Pin</button><button data-cmd="rename">Rename</button><button data-cmd="close">Close tab</button><button data-cmd="zip">Export ZIP</button>' +
     (tabs.length > 1
       ? '<select aria-label="Compare side by side" id="splitDoc"><option value="">Split view</option>' +
@@ -616,6 +622,7 @@ function drawTabs(tabs) {
       if (busy || saving) return say('Wait for the current edit to finish.');
       if (!doc && !cmd) return;
       await savePanes();
+      if (cmd === 'design') return await designDocument();
       if (cmd === 'compose') {
         if (panes.has(a.id)) return send('switch', { target: a.id });
         if (a.kind === 'app') await send('bounds', { rect: { x: 0, y: 0, width: 0, height: 0 } });
@@ -684,6 +691,54 @@ function compose(box, doc) {
       ? 'Add notes or describe the table…'
       : 'Start writing…';
   area.value = app ? doc.html : doc.body || '';
+  if (app) {
+    // Only expose explicitly prefixed CSS colour tokens. Never execute app code in the editor.
+    const tools = document.createElement('div');
+    tools.className = 'actions';
+    const tokens = [
+      ...new Set(
+        [...area.value.matchAll(/--jarvis-[a-z0-9-]+(?=\s*:\s*#[a-f0-9]{6}\s*[;}])/gi)].map((x) => x[0]),
+      ),
+    ].slice(0, 16);
+    for (const key of tokens) {
+      const pattern = new RegExp('(' + key + '\\s*:\\s*)(#[a-f0-9]{6})(?=\\s*[;}])', 'gi');
+      const label = document.createElement('label'),
+        picker = document.createElement('input');
+      label.textContent = key.slice(9) + ' ';
+      picker.type = 'color';
+      picker.value = pattern.exec(area.value)[2];
+      picker.oninput = (e) => {
+        e.stopPropagation();
+        area.value = area.value.replace(pattern, (_, prefix) => prefix + picker.value);
+        changed();
+      };
+      label.append(picker);
+      tools.append(label);
+    }
+    const preview = document.createElement('button');
+    preview.textContent = 'Run split preview';
+    preview.onclick = async () => {
+      await flushPane();
+      await send('previewCode', { project, target: doc.id, expected: doc.version });
+      positionSplit();
+    };
+    function positionSplit() {
+      const r = box.getBoundingClientRect();
+      send('bounds', {
+        rect: {
+          x: r.left + r.width * 0.53,
+          y: Math.max(55, r.top + 8),
+          width: r.width * 0.45,
+          height: r.height - 35,
+        },
+      }).catch(error);
+      box.querySelector('.composer').style.width = '51%';
+    }
+    if (doc.id === a.id) {
+      tools.append(preview);
+      area.before(tools);
+    }
+  }
   theme.value = box.dataset.theme;
   status.textContent = 'v' + doc.version;
   let dirty = false,

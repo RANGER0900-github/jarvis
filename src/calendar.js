@@ -313,6 +313,7 @@ class Calendar {
   keyOf(e) {
     if (e.uid) return e.uid;
     const { id, rev, updated, deleted, ...fields } = e;
+    fields.checklist = e.checklist.map(({ text, done }) => ({ text, done }));
     return createHash('sha256')
       .update(
         JSON.stringify(
@@ -373,6 +374,16 @@ class Calendar {
       updated: Date.now(),
       deleted: remove,
     };
+    const used = new Set();
+    for (const [i, row] of e.checklist.entries()) {
+      const source = v.checklist[i];
+      const candidates = (old?.checklist || []).filter((x) => x.text === row.text);
+      const prior =
+        old?.checklist.find((x) => x.id && x.id === source.id) ||
+        (candidates.length === 1 ? candidates[0] : null);
+      row.id = prior?.id && !used.has(prior.id) ? prior.id : randomUUID();
+      used.add(row.id);
+    }
     if (remove && !old) throw Error('Choose an existing event.');
     if (!old && !restoredId) {
       const existing =
@@ -612,6 +623,7 @@ class Calendar {
       const candidates = new Set();
       for (const row of this.db.prepare('SELECT body FROM history WHERE id=?').iterate(id))
         for (const f of decrypt(this.key, row.body).files) candidates.add(f.id);
+      this.db.prepare('DELETE FROM meta WHERE k=? OR k=?').run('copies:' + id, 'linked:' + id);
       for (const table of ['history', 'events'])
         this.db.prepare('DELETE FROM ' + table + ' WHERE id=?').run(id);
       this.db.prepare('DELETE FROM alarms WHERE id LIKE ?').run(id + ':%');

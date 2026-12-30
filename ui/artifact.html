@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="artifact.css" />
     <script defer src="/node_modules/echarts/dist/echarts.min.js"></script>
     <script defer src="finance.js"></script>
+    <script defer src="design.js"></script><script defer src="designer.js"></script>
     <script defer src="artifact.js"></script>
   </head>
   <body>
@@ -24,6 +25,7 @@
       <button id="full" aria-label="Maximize or restore">⛶</button
       ><button id="close" aria-label="Close">×</button>
     </header>
+    <dialog id="designer" aria-label="Visual editor"></dialog>
     <dialog id="eventChanges" aria-label="Linked event"></dialog><dialog id="comparison"><h2>Version comparison</h2><div id="difference"></div><form method="dialog"><button>Close</button></form></dialog>
     <div id="documentTabs" hidden></div><main>
       <aside id="otherDoc" hidden></aside>

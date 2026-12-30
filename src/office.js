@@ -21,6 +21,53 @@ async function slides(a) {
   ppt.layout = 'LAYOUT_WIDE';
   ppt.author = 'Jarvis';
   ppt.title = clean(a.title);
+  if (a.design?.mode === 'Slides') {
+    const D = require('../ui/design'),
+      design = D.check(a.design);
+    const [bg, accent, ink] = D.palettes[design.palette].map((x) => x.slice(1));
+    const pages = new Map();
+    for (const n of [...design.nodes].sort((a, b) => a.page - b.page)) {
+      if (!pages.has(n.page)) {
+        const page = ppt.addSlide();
+        page.background = { color: bg };
+        pages.set(n.page, page);
+        page.addText(clean(a.title), { x: 0.15, y: 7.2, w: 13, h: 0.22, fontSize: 9, color: accent });
+      }
+      const slide = pages.get(n.page);
+      const rect = {
+        x: (n.x * 13.333) / 100,
+        y: (n.y * 7.5) / 100,
+        w: (n.width * 13.333) / 12,
+        h: (n.height * 7.5) / 100,
+        rotate: n.rotation,
+      };
+      if (n.type === 'Table' && a.table)
+        slide.addTable(
+          a.table.slice(0, 101).map((r) => r.map(clean)),
+          { ...rect, fontSize: 11, color: ink, autoPage: false },
+        );
+      else if (n.type === 'Bars' && D.bars(a.table).length) {
+        const data = D.bars(a.table);
+        slide.addChart(
+          ppt.ChartType.bar,
+          [{ name: clean(n.text), labels: data.map((r) => r[0]), values: data.map((r) => r[1]) }],
+          { ...rect, chartColors: [accent], catAxisLabelColor: ink, valAxisLabelColor: ink },
+        );
+      } else if (n.type === 'Divider')
+        slide.addShape(ppt.ShapeType.line, { ...rect, h: 0, line: { color: accent } });
+      else
+        slide.addText(clean(n.type === 'Source' ? a.body || a.title : n.text), {
+          ...rect,
+          fontSize: n.size * 0.96,
+          bold: n.type === 'Heading',
+          color: n.type === 'Heading' ? accent : n.type === 'Shape' ? bg : ink,
+          ...(n.type === 'Shape' ? { fill: { color: accent } } : {}),
+          fit: 'shrink',
+          valign: 'top',
+        });
+    }
+    return ppt.write({ outputType: 'nodebuffer', compression: true });
+  }
   const series = a.table?.map((row) => row.join('   ·   ')) || [];
   const lines = [...clean(a.body).split(/\n+/), ...series]
     .map((s) => s.replace(/^#+\s*|\*\*/g, '').trim())

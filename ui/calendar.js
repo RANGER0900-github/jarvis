@@ -176,32 +176,52 @@
     board.className = 'mode' + mode;
     let html = '';
     if (mode === 'Month') {
-      html =
-        '<div class="calMonth">' +
-        ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => '<small>' + d + '</small>').join('');
+      let grid = board.querySelector('.calMonth');
+      if (!grid) {
+        grid = document.createElement('div');
+        grid.className = 'calMonth';
+        grid.innerHTML = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+          .map((d) => '<small>' + d + '</small>')
+          .join('');
+        for (let i = 0; i < 42; i++) {
+          const cell = document.createElement('div');
+          cell.tabIndex = 0;
+          cell.setAttribute('role', 'button');
+          cell.innerHTML =
+            '<span></span><button type="button" data-act="edit"></button><button type="button" data-act="edit"></button><small></small>';
+          grid.append(cell);
+        }
+        board.replaceChildren(grid);
+      }
       const start = week(month(focus, 0));
       for (let i = 0; i < 42; i++) {
         const d = shift(start, i),
-          items = daily(d);
-        html +=
-          '<div tabindex="0" role="button" aria-label="' +
-          d +
-          '" class="calCell' +
-          selected(d) +
-          (d.slice(5, 7) !== focus.slice(5, 7) ? ' faded' : '') +
-          '" data-day="' +
-          d +
-          '"><span>' +
-          Number(d.slice(-2)) +
-          '</span>' +
-          items
-            .slice(0, 2)
-            .map((e) => row(e, true))
-            .join('') +
-          (items.length > 2 ? '<small>+' + (items.length - 2) + '</small>' : '') +
-          '</div>';
+          items = daily(d),
+          cell = grid.children[i + 7];
+        cell.dataset.day = d;
+        cell.setAttribute('aria-label', d);
+        cell.className = 'calCell' + selected(d) + (d.slice(5, 7) !== focus.slice(5, 7) ? ' faded' : '');
+        cell.firstChild.textContent = Number(d.slice(-2));
+        for (let n = 0; n < 2; n++) {
+          const button = cell.children[n + 1],
+            e = items[n];
+          button.hidden = !e;
+          if (!e) {
+            button.textContent = '';
+            button.title = '';
+            button.className = '';
+            delete button.dataset.event;
+            continue;
+          }
+          button.textContent = (e.done ? '✓ ' : e.time ? e.time + ' ' : '') + e.title;
+          button.draggable = !e.legacy && e.repeat === 'none';
+          button.dataset.event = e.index;
+          button.className = 'calEvent ' + color(e) + ' tiny' + (e.done ? ' finished' : '');
+          button.title = e.title;
+        }
+        cell.lastChild.hidden = items.length <= 2;
+        cell.lastChild.textContent = items.length > 2 ? '+' + (items.length - 2) : '';
       }
-      html += '</div>';
     } else if (mode === 'Year') {
       for (let i = 0; i < 12; i++) {
         const d = month(focus.slice(0, 4) + '-01-01', i);
@@ -282,7 +302,7 @@
         line('ALL', 'all') +
         Array.from({ length: 24 }, (_, h) => line(String(h).padStart(2, '0') + ':00', h)).join('');
     }
-    board.innerHTML = html;
+    if (mode !== 'Month') board.innerHTML = html;
     if (['Day', 'Week'].includes(mode)) board.scrollTop = 330;
     const items = daily(focus),
       next = events.filter((e) => e.occurrence > focus && !e.done).slice(0, 4);

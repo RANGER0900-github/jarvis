@@ -18,6 +18,7 @@ function templates(e) {
     {
       kind: 'table',
       title: e.title + ' · Checklist',
+      rowIds: e.checklist.length ? ['header', ...e.checklist.map((x) => x.id)] : undefined,
       table: [
         ['Preparation', 'Status'],
         ...(e.checklist.length
@@ -57,9 +58,51 @@ function refresh(l, e) {
       conflicts = [];
     for (const key of ['title', 'body', 'table']) {
       if (same(base[key], next[key])) continue;
-      if (same(doc[key], base[key])) merged[key] = next[key];
-      else if (
+      if (same(doc[key], base[key])) {
+        merged[key] = next[key];
+        if (key === 'table') merged.rowIds = next.rowIds;
+      } else if (
         key === 'table' &&
+        slot === 1 &&
+        base.rowIds?.every(Boolean) &&
+        next.rowIds?.every(Boolean)
+      ) {
+        const ids = doc.rowIds || base.rowIds;
+        if (ids.length !== doc.table?.length || new Set(ids).size !== ids.length) {
+          conflicts.push('Checklist rows changed in both versions');
+          continue;
+        }
+        const table = [],
+          rowIds = [];
+        for (const [i, id] of next.rowIds.entries()) {
+          const original = base.table[base.rowIds.indexOf(id)],
+            local = doc.table[ids.indexOf(id)],
+            remote = next.table[i];
+          if (!original || !local) {
+            table.push(local || remote);
+            rowIds.push(id);
+            continue;
+          }
+          const row = local.map((value, col) => {
+            if (value === original[col]) return remote[col];
+            if (remote[col] !== original[col] && value !== remote[col])
+              conflicts.push('Task ' + local[0] + ' · column ' + (col + 1));
+            return value;
+          });
+          table.push(row);
+          rowIds.push(id);
+        }
+        for (const [i, id] of ids.entries()) {
+          if (next.rowIds.includes(id) || same(doc.table[i], base.table[base.rowIds.indexOf(id)])) continue;
+          table.push(doc.table[i]);
+          rowIds.push(id);
+          conflicts.push('Removed task · ' + doc.table[i][0]);
+        }
+        merged.table = table;
+        merged.rowIds = rowIds;
+      } else if (
+        key === 'table' &&
+        slot !== 1 &&
         doc.table?.length === next.table?.length &&
         base.table?.length === next.table.length
       ) {
@@ -82,6 +125,7 @@ function refresh(l, e) {
   }
 }
 function inspect(a) {
+  if (a.design) require('../ui/design').check(a.design);
   if (a.kind === 'app' && !/<(?:html|body|main|div|section|canvas)\b/i.test(a.html))
     throw Error('Invalid application markup.');
   if (

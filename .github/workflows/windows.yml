@@ -44,7 +44,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js test/recovery.test.js test/calendar.test.js test/connected.test.js test/objectives82.test.js test/preview83.test.js
+      - run: node --test test/mcp.test.js test/parallel.test.js test/context.test.js test/voice.test.js test/memory.test.js test/autonomy.test.js test/recovery.test.js test/calendar.test.js test/connected.test.js test/objectives82.test.js test/preview83.test.js test/design83.test.js
   windows:
     outputs:
       tag: ${{ steps.bundle.outputs.tag }}
@@ -89,6 +89,7 @@ jobs:
         env:
           JARVIS_ELECTRON_TEST: "1"
           JARVIS_JOB_SHOTS: screenshots
+          JARVIS_STUDIO_SHOTS: screenshots
         run: node --test --test-concurrency=1 test/setup-electron.test.js test/jobs-electron.test.js test/calendar-electron.test.js test/studio-electron.test.js test/mcp-electron.test.js test/memory-electron.test.js
       - name: Show test results on mobile
         if: always()

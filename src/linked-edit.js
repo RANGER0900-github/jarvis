@@ -50,6 +50,7 @@ function edit(c, l, a, sync) {
     ) {
       suggested.day = suggested.end = doc.table[3][0];
     }
+    current.checklist = current.checklist.map(({ text, done }) => ({ text, done }));
     const history = series.read(c, e, doc, project);
     return {
       undo: history?.undone === false,
