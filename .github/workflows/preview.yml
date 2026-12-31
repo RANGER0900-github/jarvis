@@ -2,19 +2,23 @@ name: Stage tested preview
 on:
   workflow_dispatch:
     inputs:
+      media_only:
+        description: Attach screenshots and optional tour to a version-matched draft from a tested main build
+        type: boolean
+        default: false
       version:
         description: Tested version without v
         type: string
         required: true
       run:
-        description: Successful Windows workflow run ID for that tag
+        description: Successful Windows workflow run ID for that version
         type: string
         required: true
 permissions:
   contents: read
 jobs:
   attach:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.media_only
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -45,3 +49,37 @@ jobs:
           for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
           diff <(sha256sum "${files[@]}" | sort) <(tr -d '\r' < SHA256SUMS.txt | sort)
           gh release upload "$tag" --clobber "${files[@]}" SHA256SUMS.txt
+
+  media:
+    if: github.ref == 'refs/heads/main' && inputs.media_only
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the tested commit and archive the original screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ && $RUN_ID =~ ^[0-9]+$ ]]
+          tag=v$VERSION
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          sha=$(gh api "$api" | jq -er 'select(.head_branch=="main" and .path==".github/workflows/windows.yml" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success") | .head_sha')
+          git merge-base --is-ancestor "$sha" HEAD
+          test "$(git show "$sha:package.json" | jq -r .version)" = "$VERSION"
+          gh release view "$tag" --json isDraft,isPrerelease,targetCommitish | jq -e --arg sha "$sha" '.isDraft and .isPrerelease and .targetCommitish==$sha'
+          asset=$(gh api "$api/artifacts" | jq -ec '[.artifacts[] | select(.name=="Jarvis-screenshots" and .expired==false)] | select(length==1) | .[0]')
+          archive="Jarvis-$VERSION-Screenshots.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(jq -r .id <<<"$asset")/zip" > "$archive"
+          test "sha256:$(sha256sum "$archive" | cut -d' ' -f1)" = "$(jq -r .digest <<<"$asset")"
+          files=("$archive")
+          tour="docs/tours/Jarvis-$VERSION-Tour.mp4"
+          if [[ -s "$tour" && ! -L "$tour" ]]; then files+=("$tour"); fi
+          gh release upload "$tag" "${files[@]}" --clobber
