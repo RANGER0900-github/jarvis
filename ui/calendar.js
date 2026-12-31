@@ -71,6 +71,8 @@
       '</div>';
     by('calSearch').value = filter;
     by('calSearch').oninput = (e) => {
+      // Discard a pending month response before it can render as search results.
+      request++;
       filter = e.target.value;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => refresh().catch(fail), 180);

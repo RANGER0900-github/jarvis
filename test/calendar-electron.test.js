@@ -189,8 +189,9 @@ if (process.env.JARVIS_ELECTRON_TEST === '1')
     await start();
     await main.click('#openCalendar');
     await main.fill('#calSearch', 'marathon');
-    await main.waitForSelector('.calLine .calEvent');
-    await main.click('.calLine .calEvent');
+    await main.waitForSelector('.calLine .calEvent:has-text("marathon")');
+    await main.click('.calLine .calEvent:has-text("marathon")');
+    await main.waitForSelector('#calDocs [data-act=doc]');
     assert.equal(await main.locator('#calDocs [data-act=doc]').count(), 3);
     assert.deepEqual(errors, []);
   });
